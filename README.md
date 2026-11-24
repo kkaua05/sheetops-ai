@@ -3,7 +3,7 @@
 > Plataforma inteligente e segura para limpeza, validação, consolidação,
 > comparação e transformação de planilhas XLSX e CSV.
 
-[![Qualidade](https://img.shields.io/badge/qualidade-107%20testes%20aprovados-16a34a?style=for-the-badge)](package.json)
+[![Qualidade](https://img.shields.io/badge/qualidade-364%20testes%20aprovados-16a34a?style=for-the-badge)](package.json)
 [![Next.js](https://img.shields.io/badge/Next.js-16-111827?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
 [![Licença](https://img.shields.io/badge/licença-privada-lightgrey?style=for-the-badge)](#licença)
@@ -49,17 +49,34 @@ O SheetOps AI foi construído com os seguintes princípios:
 - Limpeza de texto, normalização de datas, normalização de telefones e deduplicação.
 - Pré-visualização das mudanças e suporte a desfazer antes da aplicação.
 
+### Qualidade com correção em 1 clique
+
+- Aba **Qualidade**: lista os problemas encontrados por coluna (espaços, caixa de nomes, telefones, datas, CPF/CNPJ, e-mails, linhas vazias/duplicadas) com a **quantidade exata** que cada correção altera.
+- **Corrigir tudo (seguro)** aplica apenas correções de formatação; ações que removem linhas ou esvaziam células ficam separadas e pedem confirmação. Tudo pode ser desfeito.
+- Itens que dependem de decisão humana (telefones/CPFs/datas inválidos, colunas quase vazias) aparecem em "Para revisar manualmente", junto com o perfil de cada coluna.
+- Funciona sem IA.
+
+### Receitas reutilizáveis
+
+- Salve uma limpeza (plano da IA ou correções da aba Qualidade) como **receita** e reaplique em qualquer arquivo novo com um clique; as colunas são reconhecidas pelo nome, mesmo em outra ordem.
+- Antes de aplicar, a tela mostra quantas operações da receita se aplicam ao arquivo atual. Receitas ficam apenas no navegador.
+
 ### Consolidação, comparação e reconciliação
 
 - Consolidação de datasets com mapeamento explícito de colunas.
-- Comparação para identificar registros adicionados, removidos e alterados.
+- Comparação para identificar registros adicionados, removidos e alterados, mostrando **quais campos mudaram (A → B)** e quais colunas mais divergem.
+- Chaves compostas (ex.: Cliente + Mês) em Comparar e Reconciliar.
+- **Relatórios em XLSX**: divergências da comparação, divergências da reconciliação (valores numéricos) e relatório de alterações (trilha de auditoria da limpeza).
 - Reconciliação numérica com parsing tolerante de valores monetários e relatório de diferenças.
 
 ### Planejamento assistido por IA
 
 - Solicitações em linguagem natural convertidas em planos estruturados pelo Groq.
-- Planos validados com Zod antes de entrarem no fluxo do cliente.
-- Contexto enviado à IA reduzido a metadados e estatísticas agregadas (nenhum valor de célula é transmitido).
+- A IA recebe contagens agregadas por coluna (espaços sobrando, e-mails/CPFs/telefones válidos, formatos de data, linhas repetidas…) para decidir o que realmente precisa de limpeza. **Nenhum valor de célula é transmitido.**
+- Planos validados com Zod e conferidos contra as colunas reais do arquivo; operações inválidas são descartadas com aviso.
+- Se a resposta da IA vier malformada, o modelo é consultado novamente com a lista exata de problemas (uma vez).
+- Sugestões de instrução geradas a partir dos tipos de coluna e escolha de quais operações aplicar antes de executar; operações destrutivas são destacadas.
+- Indicador de conexão: a tela informa se a IA está conectada (chave e modelo verificados) ou como configurá-la.
 - Ferramentas manuais continuam disponíveis sem uma chave do Groq configurada.
 
 ### Exportação segura
@@ -140,12 +157,18 @@ Acesse [http://localhost:3000](http://localhost:3000).
 
 ### Configuração opcional da IA
 
-Copie `.env.example` para `.env.local` e informe a chave exclusivamente no servidor:
+Copie `.env.example` para `.env.local` e informe a chave exclusivamente no servidor
+(crie a chave em <https://console.groq.com/keys>):
 
 ```env
 GROQ_API_KEY=sua_chave_groq
 # GROQ_MODEL=openai/gpt-oss-120b
 ```
+
+Reinicie o servidor (`npm run dev`) após alterar o arquivo. Para confirmar a conexão, abra
+**Limpeza com IA** no workspace: a tela mostra *"IA conectada · modelo …"* quando a chave e o
+modelo foram aceitos pela Groq, ou explica o que corrigir. O mesmo diagnóstico está em
+`GET /api/ai/status?probe=1` (nunca retorna a chave).
 
 Nunca utilize o prefixo `NEXT_PUBLIC_` nessa chave. Sem ela, todas as operações locais continuam disponíveis; somente o planejamento por IA fica desabilitado.
 
@@ -175,8 +198,8 @@ npm run test:e2e
 
 Estado atual validado:
 
-- **110 testes unitários aprovados** em 17 arquivos.
-- **6 testes E2E aprovados** com Playwright.
+- **364 testes unitários aprovados** em 48 arquivos.
+- **23 testes E2E aprovados** com Playwright (inclui verificação de erros de hidratação/console nos temas claro e escuro).
 - Build de produção verificado com Next.js 16.3.5.
 - TypeScript strict e ESLint aprovados.
 

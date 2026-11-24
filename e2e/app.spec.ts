@@ -120,3 +120,295 @@ test.describe("Workspace", () => {
     await expect(page.getByRole("main").getByRole("status")).toContainText("Conciliados");
   });
 });
+
+/**
+ * Regression coverage for the hydration mismatch reported on the landing page
+ * ("data-revealed" differed between server and client) and for console noise
+ * in general: a page that logs errors is considered broken.
+ */
+function collectConsoleProblems(page: import("@playwright/test").Page) {
+  const problems: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") problems.push(message.text());
+  });
+  page.on("pageerror", (error) => problems.push(error.message));
+  return problems;
+}
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test.describe(`Console health (${colorScheme} scheme)`, () => {
+    test.use({ colorScheme });
+
+    test("landing page hydrates without errors", async ({ page }) => {
+      const problems = collectConsoleProblems(page);
+      await page.goto("/");
+      await expect(page.getByRole("heading", { name: "Suas planilhas. Finalmente sob controle." })).toBeVisible();
+
+      // Scroll through the page so every <Reveal> section is observed.
+      await page.evaluate(async () => {
+        for (let y = 0; y < document.body.scrollHeight; y += 600) {
+          window.scrollTo(0, y);
+          await new Promise((resolve) => setTimeout(resolve, 60));
+        }
+      });
+      await page.waitForLoadState("networkidle");
+
+      expect(problems).toEqual([]);
+    });
+
+    test("workspace hydrates without errors", async ({ page }) => {
+      const problems = collectConsoleProblems(page);
+      await page.goto("/workspace");
+      await expect(page.getByText("Arraste sua planilha aqui")).toBeVisible();
+      await page.waitForLoadState("networkidle");
+
+      expect(problems).toEqual([]);
+    });
+  });
+}
+
+test.describe("Importing files", () => {
+  test("imports several files dropped at once", async ({ page }) => {
+    await page.goto("/workspace");
+
+    await page.locator('input[type="file"]').setInputFiles([
+      { name: "um.csv", mimeType: "text/csv", buffer: Buffer.from("id,nome\n1,Ana\n") },
+      { name: "dois.csv", mimeType: "text/csv", buffer: Buffer.from("id,nome\n2,Bia\n") },
+    ]);
+
+    await page.getByRole("button", { name: "Consolidar" }).click();
+    await expect(page.getByText("um.csv", { exact: true })).toBeVisible();
+    await expect(page.getByText("dois.csv", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Consolidar arquivos" })).toBeEnabled();
+  });
+
+  test("reads Windows-1252 CSVs (Excel default in Brazil) with correct accents", async ({ page }) => {
+    await page.goto("/workspace");
+
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "latin1.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("nome;cidade\nJoão;São Paulo\n", "latin1"),
+    });
+
+    await expect(page.getByRole("heading", { name: "latin1.csv" })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "João" })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "São Paulo" })).toBeVisible();
+  });
+
+  test("lets the user import another file from the merge module", async ({ page }) => {
+    await page.goto("/workspace");
+    await page.getByRole("button", { name: "Consolidar" }).click();
+
+    await expect(page.getByText("Importe pelo menos dois arquivos")).toBeVisible();
+    await page.locator('input[type="file"]').setInputFiles([
+      { name: "a.csv", mimeType: "text/csv", buffer: Buffer.from("x\n1\n") },
+      { name: "b.csv", mimeType: "text/csv", buffer: Buffer.from("x\n2\n") },
+    ]);
+
+    await expect(page.getByRole("button", { name: "Consolidar arquivos" })).toBeEnabled();
+  });
+});
+
+test.describe("AI planning", () => {
+  const csv = ["nome,email", "  Ana  ,ana@example.com", "Bruno,bruno@example.com", ""].join("\n");
+
+  const plan = {
+    version: 1,
+    summary: "Remove espaços sobrando do nome.",
+    operations: [
+      {
+        type: "TRIM_WHITESPACE",
+        columns: [{ columnId: "col_nome_0", columnName: "nome" }],
+        description: "Remove espaços do nome.",
+      },
+    ],
+    warnings: [],
+  };
+
+  async function openCleanModule(page: import("@playwright/test").Page) {
+    await page.goto("/workspace");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "clientes.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(csv),
+    });
+    await expect(page.getByRole("heading", { name: "clientes.csv" })).toBeVisible();
+    await page.getByRole("button", { name: "Limpeza com IA" }).click();
+  }
+
+  test("explains how to enable the AI and blocks generation when it is not configured", async ({ page }) => {
+    await page.route("**/api/ai/status*", (route) =>
+      route.fulfill({
+        json: { configured: false, message: "Defina GROQ_API_KEY no arquivo .env.local e reinicie o servidor para ativar o planejamento por IA." },
+      }),
+    );
+    await openCleanModule(page);
+
+    await expect(page.getByText(/Defina GROQ_API_KEY/)).toBeVisible();
+    await page.getByLabel("Instrução para a IA").fill("remova espaços");
+    await expect(page.getByRole("button", { name: "Gerar plano" })).toBeDisabled();
+  });
+
+  test("generates a plan, lets the user review it, and applies it", async ({ page }) => {
+    let planRequest: { prompt: string; datasets: Array<{ columns: Array<{ stats?: { edgeWhitespace: number } }> }> } | null = null;
+
+    await page.route("**/api/ai/status*", (route) =>
+      route.fulfill({ json: { configured: true, model: "openai/gpt-oss-120b", reachable: true } }),
+    );
+    await page.route("**/api/ai/plan", (route) => {
+      planRequest = route.request().postDataJSON();
+      return route.fulfill({ json: { plan } });
+    });
+    await openCleanModule(page);
+
+    await expect(page.getByText(/IA conectada/)).toBeVisible();
+    await page.getByLabel("Instrução para a IA").fill("remova os espaços do nome");
+    await page.getByRole("button", { name: "Gerar plano" }).click();
+
+    await expect(page.getByText("Plano de operações")).toBeVisible();
+    await expect(page.getByText("Remove espaços do nome.")).toBeVisible();
+
+    // The request carried aggregate counts only, never cell values.
+    expect(planRequest).not.toBeNull();
+    const body = JSON.stringify(planRequest);
+    expect(body).not.toContain("Bruno");
+    expect(body).not.toContain("ana@example.com");
+    expect(planRequest!.datasets[0].columns[0].stats?.edgeWhitespace).toBe(1);
+
+    await page.getByRole("button", { name: /Aplicar operações/ }).click();
+    await expect(page.getByText("Operações aplicadas")).toBeVisible();
+
+    await page.getByRole("button", { name: "Visão geral" }).click();
+    // The data table (last on the page) now holds the trimmed value.
+    await expect(page.locator("table").last().getByRole("cell", { name: "Ana", exact: true })).toBeVisible();
+  });
+
+  test("shows the server's message when planning fails", async ({ page }) => {
+    await page.route("**/api/ai/status*", (route) =>
+      route.fulfill({ json: { configured: true, model: "m", reachable: true } }),
+    );
+    await page.route("**/api/ai/plan", (route) =>
+      route.fulfill({ status: 429, json: { error: "O limite de uso da IA foi atingido. Aguarde alguns instantes e tente novamente." } }),
+    );
+    await openCleanModule(page);
+
+    await page.getByLabel("Instrução para a IA").fill("qualquer coisa");
+    await page.getByRole("button", { name: "Gerar plano" }).click();
+
+    await expect(page.getByRole("alert").filter({ hasText: "limite de uso" })).toBeVisible();
+  });
+});
+
+test.describe("AI API surface", () => {
+  test("status endpoint answers without leaking secrets", async ({ request }) => {
+    const response = await request.get("/api/ai/status");
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toBe("no-store");
+
+    const body = await response.json();
+    expect(typeof body.configured).toBe("boolean");
+    expect(JSON.stringify(body)).not.toMatch(/gsk_/);
+  });
+
+  test("plan endpoint rejects foreign origins, bad payloads and wrong methods", async ({ request }) => {
+    const foreign = await request.post("/api/ai/plan", {
+      headers: { origin: "https://evil.example" },
+      data: { prompt: "x", datasets: [] },
+    });
+    expect(foreign.status()).toBe(403);
+
+    const invalid = await request.post("/api/ai/plan", { data: { prompt: "" } });
+    expect(invalid.status()).toBe(400);
+
+    const wrongMethod = await request.get("/api/ai/plan");
+    expect(wrongMethod.status()).toBe(405);
+  });
+});
+
+test.describe("Quality, recipes and reports", () => {
+  const nl = "\n";
+  const messyCsv = [
+    "Nome,Email,Telefone",
+    "  ANA LIMA ,Ana@Exemplo.com,11988887777",
+    "Bia Souza,bia@exemplo.com,(21) 3333-4444",
+    "Caio Dias,caio@exemplo.com,11977776666",
+    "",
+  ].join(nl);
+
+  async function importCsv(page: import("@playwright/test").Page, name: string, content: string) {
+    await page.locator('input[type="file"]').setInputFiles({ name, mimeType: "text/csv", buffer: Buffer.from(content) });
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+  }
+
+  async function withoutAiNetwork(page: import("@playwright/test").Page) {
+    await page.route("**/api/ai/status*", (route) => route.fulfill({ json: { configured: false, message: "IA desligada no teste." } }));
+  }
+
+  test("lists what is wrong and fixes every safe problem in one click", async ({ page }) => {
+    await page.goto("/workspace");
+    await importCsv(page, "clientes.csv", messyCsv);
+
+    await page.getByRole("button", { name: "Qualidade" }).click();
+    await expect(page.locator("h1")).toHaveText("Qualidade dos dados");
+    await expect(page.getByText("Remover espaços no início e no fim")).toBeVisible();
+    await expect(page.getByText("Padronizar telefones como (DD) 99999-9999")).toBeVisible();
+
+    await page.getByRole("button", { name: /Corrigir tudo \(seguro\)/ }).click();
+    await expect(page.getByText("Nenhuma correção de formatação pendente.")).toBeVisible();
+
+    await page.getByRole("button", { name: "Visão geral" }).click();
+    await expect(page.locator("table").last().getByRole("cell", { name: "Ana Lima", exact: true })).toBeVisible();
+    await expect(page.locator("table").last().getByRole("cell", { name: "(11) 98888-7777", exact: true })).toBeVisible();
+  });
+
+  test("exports an audit report of what a cleaning changed", async ({ page }) => {
+    await page.goto("/workspace");
+    await importCsv(page, "clientes.csv", messyCsv);
+    await page.getByRole("button", { name: "Qualidade" }).click();
+    await page.getByRole("button", { name: /Corrigir tudo \(seguro\)/ }).click();
+    await page.getByRole("button", { name: "Visão geral" }).click();
+
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Exportar relatório de alterações" }).click();
+    expect((await download).suggestedFilename()).toBe("relatorio-alteracoes-clientes.xlsx");
+  });
+
+  test("saves the fixes as a recipe and replays it on a new file", async ({ page }) => {
+    await withoutAiNetwork(page);
+    await page.goto("/workspace");
+    await importCsv(page, "janeiro.csv", messyCsv);
+
+    await page.getByRole("button", { name: "Qualidade" }).click();
+    await page.getByRole("button", { name: "Salvar como receita" }).click();
+    await page.getByLabel("Nome da receita").fill("Limpeza mensal");
+    await page.getByRole("button", { name: "Salvar", exact: true }).click();
+
+    // Next month's export: other columns, same kind of mess.
+    await page.getByRole("button", { name: "Visão geral" }).click();
+    await importCsv(page, "fevereiro.csv", ["Cidade,Nome", "SP,  carlos  ", ""].join(nl));
+
+    await page.getByRole("button", { name: "Limpeza com IA" }).click();
+    await expect(page.getByRole("list", { name: "Receitas salvas" }).getByText("Limpeza mensal")).toBeVisible();
+    await page.getByRole("button", { name: "Aplicar receita Limpeza mensal" }).click();
+
+    await page.getByRole("button", { name: "Visão geral" }).click();
+    await expect(page.locator("table").last().getByRole("cell", { name: "Carlos", exact: true })).toBeVisible();
+  });
+
+  test("compares two files, shows what changed and downloads the report", async ({ page }) => {
+    await page.goto("/workspace");
+    await page.locator('input[type="file"]').setInputFiles([
+      { name: "a.csv", mimeType: "text/csv", buffer: Buffer.from(["cliente,plano", "1,220MB", "2,420MB", ""].join(nl)) },
+      { name: "b.csv", mimeType: "text/csv", buffer: Buffer.from(["cliente,plano", "1,420MB", "2,420MB", ""].join(nl)) },
+    ]);
+    await page.getByRole("button", { name: "Comparar" }).click();
+    await page.getByRole("button", { name: "Executar comparação" }).click();
+
+    await expect(page.getByText("plano: 220MB → 420MB")).toBeVisible();
+
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Exportar relatório (XLSX)" }).click();
+    expect((await download).suggestedFilename()).toBe("relatorio-comparacao.xlsx");
+  });
+});

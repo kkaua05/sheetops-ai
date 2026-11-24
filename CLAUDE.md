@@ -1,1 +1,104 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 @AGENTS.md
+
+(`AGENTS.md` is auto-managed by `next dev` — don't hand-edit it. It says this is Next.js 16 with breaking changes; docs are in `node_modules/next/dist/docs/`.)
+
+## Commands
+
+```bash
+npm run dev                 # dev server on :3000
+npm run build               # production build
+npm run lint                # eslint
+npm run typecheck           # tsc --noEmit
+npm test                    # vitest run (all unit tests)
+npm run test:watch          # vitest watch
+npm run test:e2e            # playwright (starts `npm run dev` itself, reuses a running one)
+PORT=3001 npm run test:e2e  # when :3000 is taken by another app — Playwright would otherwise reuse THAT server
+
+npx vitest run src/lib/validation/cpf.test.ts          # one test file
+npx vitest run src/lib/transformations/clean.test.ts -t "trim"   # by test name
+npx playwright test -g "imports a CSV"                 # one e2e test
+```
+
+- **`npm run typecheck` fails on a fresh checkout** with `Cannot find name 'LayoutProps'`: `app/layout.tsx` uses Next 16's generated global route types. Run `npx next typegen` (or `next dev`/`next build`) once to generate them.
+- Vitest runs in `jsdom`, only picks up `src/**/*.test.{ts,tsx}`, and uses the `@/` → `src/` alias. Tests are colocated with the module they cover; `src/tests/fixtures.ts` has `makeDataset()` for building datasets.
+- AI planning needs `GROQ_API_KEY` (optional `GROQ_MODEL`, default `openai/gpt-oss-120b`) in `.env.local`, server-side only — never `NEXT_PUBLIC_`. The README mentions a `.env.example`, but none exists and `.env*` is gitignored. Without a key `/api/ai/plan` returns 503 and everything else keeps working. E2E tests never need a key.
+
+## Architecture
+
+SheetOps AI is a Portuguese-language (pt-BR UI, `lang="pt-BR"`) tool for cleaning, validating, merging, comparing and reconciling XLSX/CSV files. Code, comments and identifiers are in English; user-facing strings are pt-BR (e2e tests assert on those strings). `prompt.txt` is the original product spec the project was built from; `README.md` (pt-BR) is the product overview.
+
+**All file processing happens in the browser.** The only server code is `POST /api/ai/plan`. Parsers (`exceljs`, `papaparse`) and exporters are dynamically imported in client code so they stay out of the server bundle — keep it that way.
+
+### Data flow
+
+```
+File → use-file-parser (limits check) → parse-csv / parse-xlsx → normalize-dataset → Dataset
+Dataset → profiler (infer-type, detect-issues) → quality/calculate-data-health
+Dataset + OperationPlan → transformations/engine → ProcessingResult → WorkspaceContext → export
+```
+
+- **`Dataset` (`src/types/dataset.ts`) is the only internal representation.** Business logic never touches ExcelJS/PapaParse types. Rows are keyed by **column id** (`col_<slug>_<index>`, built in `normalize-dataset.ts`), never by header name — operations and cell changes reference `columnId`.
+- **`src/config/limits.ts`** holds every size/count limit (file size, rows, columns, undo depth, AI caps). Add limits there rather than inlining numbers.
+- **State** lives in `components/workspace/workspace-context.tsx`: a pure `useReducer` holding an immutable snapshot plus a bounded undo history (`LIMITS.MAX_UNDO_HISTORY`). Keep it pure — side effects inside state updaters double-fire under StrictMode (that used to duplicate undo steps). `addDataset`/`removeDataset`/`applyResult` push history; `setActiveDataset`/`setPlan` do not. A plan belongs to one dataset, so it is cleared when the active dataset changes, a file is added, or the plan is applied. Only the `/workspace` page (`app/workspace/page.tsx`, a single client component with module tabs) mounts the provider.
+- **Hydration**: initial render must be identical on server and client. Never derive initial state from `window`/`IntersectionObserver`/`localStorage` (see `ui/reveal.tsx`, `theme-provider.tsx`); do it in an effect. The e2e "Console health" tests fail on any console error, in light and dark.
+- **Import keeps text exactly as written** (`coerceCellValue` only turns whitespace-only cells into empty). Trimming on import would make `TRIM_WHITESPACE` a no-op and blind the AI to the most common problem, so comparisons that must ignore stray spaces (reconcile keys, `FILTER_ROWS`, dedupe) trim on their own.
+- **Import errors** are typed (`lib/spreadsheet/errors.ts`, `SpreadsheetError` with a `code`); the UI maps on `code`, not on message text. `parse-xlsx.ts` unwraps formula/rich-text/hyperlink cells and turns dates into `YYYY-MM-DD`; CSV bytes are decoded as UTF-8 with a Windows-1252 fallback.
+
+### The operation whitelist (the central contract)
+
+The AI may only emit operations from a fixed whitelist, and its output is never executed unvalidated. Adding or changing an operation means touching several places that must stay in sync:
+
+1. `src/types/operations.ts` — `OPERATION_TYPES` const, the per-operation interface, and the `Operation` union.
+2. `src/schemas/operations.ts` — the matching Zod schema, registered in the `operationSchema` discriminated union. This is what validates AI output; types and schemas are mirrored by hand, not derived from each other.
+3. `src/lib/transformations/engine.ts` — dispatch in `applyOperation` (column-scoped "clean" ops are listed in the `CLEAN_OPERATIONS` set and routed to `clean.ts`; others have their own module).
+4. `src/lib/transformations/resolve-columns.ts` — if the operation references columns, add its case to `resolve()` (the switch is exhaustive, so TypeScript will force this).
+5. A colocated `*.test.ts`.
+
+`lib/ai/system-prompt.ts` injects `PLANNABLE_OPERATION_TYPES` automatically, so the prompt needs no manual update — but add an example there if the model keeps getting a new operation's shape wrong (the prompt already has explicit field-name corrections for `columns`/`FILTER_ROWS`/date formats). Plan limits (≤20 operations, prompt ≤2000 chars, ≤10 datasets) are enforced in `schemas/ai-plan.ts`.
+
+**Engine gotchas:**
+- Engine functions are pure: they return a new `Dataset` plus `CellChange[]`; nothing mutates inputs.
+- **Column references are validated before every operation** (`applyOperation` → `resolveOperationColumns`): exact `columnId`, else a *unique* case-insensitive name match, else the operation throws. Without this, a hallucinated key column made `REMOVE_DUPLICATES` collapse the dataset to one row. Don't bypass it by calling `applyClean`/`applyDeduplicate` from UI code.
+- `executePlan` catches per-operation errors and records them as `OPERATION_FAILED` warnings (pt-BR, prefixed with the operation number) instead of throwing. `cellsChanged` is exact; `changes` is capped at `LIMITS.MAX_RECORDED_CHANGES` — never `push(...bigArray)` (stack overflow on large files) and never assume `changes.length === cellsChanged`.
+- `REMOVE_DUPLICATES` never treats rows with an all-empty key as duplicates. Text operations on phones/documents also accept numeric cells (`toText` in `lib/utils.ts`).
+- `MERGE_DATASETS` / `COMPARE_DATASETS` / `RECONCILE_DATASETS` stay in the whitelist type but are **not offered to the AI** (`MULTI_DATASET_OPERATION_TYPES`), and `applyOperation` throws a pt-BR hint for them. The UI runs them directly from `multi-dataset-tools.tsx` (`mergeDatasets`/`compareDatasets`/`reconcileDatasets`); `executeMultiDatasetOperation` is not used by the UI.
+- Money: `toCents` infers the decimal separator (`"149.90"`, `"1.234,56"`, `"R$ 10,00"`, `"(10,00)"` all work); `"1.234"` is read as pt-BR thousands.
+
+### Quality, recipes and reports (the "value" features)
+
+- **Quality tab** (`lib/quality/diagnose.ts` + `quality-panel.tsx`): turns the profile into `fixes` (deterministic, one-click, each carrying the exact `Operation`) and `attention` items (need a human). Safe fixes only reformat; destructive ones (remove rows, blank cells) are listed apart and need confirmation. **The count on each fix is obtained by running the operation** (`applyOperation`), so it equals what the click changes — keep that invariant (a test enforces it). Column types come from the inferred type *or* the header name (`TYPE_HINTS`): dirty columns fail the profiler's 80%-valid threshold, which is exactly when cleaning matters.
+- **Shared analysis cache** (`lib/quality/analysis.ts`): `getProfile`/`getHealth`/`getDiagnosis` memoize per Dataset *object* in WeakMaps. Datasets are immutable, so it never goes stale; use these instead of calling the heavy functions in render.
+- **Recipes** (`lib/recipes/recipes.ts`, `use-recipes.ts`, `recipes-panel.tsx`): saved operation lists in localStorage, re-validated with `operationSchema` on every read (storage is untrusted) and replayed through the normal engine, so column resolution by name works on re-exported files. The hook is `useSyncExternalStore` with an empty server snapshot (hydration-safe) and guards every storage access.
+- **Compare/Reconcile**: keys are passed **by column name**, never by id — two exports of one sheet order columns differently, so ids differ between files. `compareDatasets` supports composite keys, reports which *fields* changed (`differences[].fields`, `changedByColumn`) and reports keys as written in the data (grouping uses the normalized key, display does not).
+- **Reports** (`lib/spreadsheet/export-report.ts`, client-only, dynamically imported): XLSX for comparison, reconciliation and the cleaning audit trail (`ChangesPreview`). Limits: `MAX_RECORDED_CHANGES` (audit) and `MAX_RECORDED_DIFFERENCES` (compare/reconcile); reports state when a list was truncated. Download goes through `lib/spreadsheet/download.ts`.
+- `NORMALIZE_CASE` TITLE keeps Portuguese particles (da/de/do/das/dos/e) lower case; the AI prompt says so.
+
+### AI planning and privacy
+
+`ai-planning-panel.tsx` → `profileDataset` → `sanitizeDatasetProfiles` (**active dataset only**) → `fetch("/api/ai/plan")` → `app/api/ai/plan/route.ts` → `lib/ai/planner.ts` (Groq, `response_format: json_object`) → `operationPlanSchema.safeParse` → `finalizePlan` → plan stored in context → user reviews → `executePlan` on apply.
+
+- `finalizePlan` (`lib/ai/finalize-plan.ts`) is the *semantic* check Zod can't do: it drops multi-dataset ops and ops on columns that don't exist in `datasets[0]` (the plan's target), repairs wrong ids by unique name, and adds a pt-BR warning for everything it drops.
+- The route's guards, in order: same-origin check (`Origin` vs `Host`/`X-Forwarded-Host`), per-IP in-memory rate limit (`lib/server/rate-limit.ts`, best-effort per instance), body size cap (`AI_MAX_REQUEST_BYTES`), Zod. Limits live in `config/ai.ts`. Failures return safe pt-BR messages and a proper status (`PlanResult.status`); the raw provider error is only `console.error`'d, never sent to the client.
+- `GROQ_MAX_TOKENS` must leave room for reasoning tokens on `gpt-oss` models (`reasoningEffortFor` sets `low` only for those; other models may reject the field).
+
+- **No cell values ever go to Groq** — only column ids/names, inferred types, counts (`nonEmpty`/`empty`/`unique`) and aggregate tallies computed in `lib/ai/column-stats.ts` (e.g. how many values have extra spaces, how many are valid CPFs, which date formats appear) over a bounded sample (`LIMITS.MAX_AI_STATS_ROWS`). `sanitize-ai-context.ts` and `aiDatasetProfileSchema` enforce this and a test asserts no value appears in the payload. When adding a stat, keep it an integer tally.
+- `planner.ts` is the only module that talks to the model (`status.ts` also touches `groq-sdk`, for the connectivity probe); model, timeouts, repair budget and token cap come from `src/config/ai.ts`. `generatePlan` accepts an injected `complete` function, which is how tests run it offline.
+- **Repair loop**: an unusable reply (bad JSON, schema violation) is fed back to the model once (`GROQ_MAX_REPAIR_ATTEMPTS`) with the exact problems listed. One deadline (`GROQ_TOTAL_DEADLINE_MS`) covers retries and the repair; keep it below the 75s browser timeout in `ai-planning-panel.tsx`.
+- **`system-prompt.ts` documents what each operation REALLY does** (e.g. `VALIDATE_EMAIL` empties invalid cells, `SPLIT_BY_VALUE` creates no columns). If you change an operation's behavior in `lib/transformations/`, update the prompt too, or the model will promise things the engine doesn't do.
+- **Connectivity**: `GET /api/ai/status[?probe=1]` (`lib/ai/status.ts`) reports whether a key exists and, with `probe`, verifies key + model through a free `models.retrieve` call (cached). The planning panel calls it on mount, shows "IA conectada · modelo X" or how to fix it, and disables generation only when no key exists.
+- **Offline protocol tests**: `src/lib/ai/groq-wire.test.ts` points the real SDK at a local fake server via `GROQ_BASE_URL`, covering auth header, request body, retries, repair and error mapping without a key.
+- Never `eval`/`new Function`/execute model text; the model only selects whitelisted operations.
+
+### Export safety
+
+CSV/XLSX export (`lib/spreadsheet/export-*.ts`) runs cell values through `lib/export/sanitize-formula.ts`, which prefixes cells starting with `=`, `+`, `-`, `@` with `'` and reports each protected cell. Keep new export paths going through it.
+
+### Domain modules worth knowing
+
+- `lib/validation/` — Brazilian-specific validators (CPF, CNPJ, phone, email, dates); `lib/transformations/normalize-phone.ts` / `normalize-date.ts` build on them.
+- `lib/reconcile/money.ts` — tolerant BRL/currency parsing; reconciliation works in **integer cents** (`toleranceCents`) to avoid float error.
+- Styling: Tailwind v4 (no `tailwind.config`; design tokens are CSS variables in `app/globals.css` with a `.dark` class theme set by an inline init script in `layout.tsx`). UI primitives are in `components/ui/primitives.tsx`; use `cn()` from `lib/cn.ts` for class merging.
