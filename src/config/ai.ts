@@ -13,8 +13,50 @@ export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 /** Timeout (ms) for a single Groq request. */
 export const GROQ_TIMEOUT_MS = 30_000;
 
-/** Maximum number of output tokens requested from Groq. */
-export const GROQ_MAX_TOKENS = 2_000;
+/**
+ * Maximum number of completion tokens requested from Groq. Reasoning models
+ * spend part of this budget on hidden reasoning, so it must leave room for a
+ * plan of up to 20 operations on top of it (a too-small cap yields truncated,
+ * unparseable JSON).
+ */
+export const GROQ_MAX_TOKENS = 4_096;
+
+/**
+ * Hard deadline for one planning request, covering retries and the repair
+ * round. Must stay below the browser-side timeout in the planning panel.
+ */
+export const GROQ_TOTAL_DEADLINE_MS = 55_000;
+
+/**
+ * How many times the model is asked to fix a reply that failed validation
+ * (malformed JSON, wrong field names, ...), feeding the errors back to it.
+ */
+export const GROQ_MAX_REPAIR_ATTEMPTS = 1;
+
+/** Timeout of the lightweight connectivity probe against Groq. */
+export const GROQ_PROBE_TIMEOUT_MS = 8_000;
+
+/** How long a successful / failed connectivity probe is cached. */
+export const GROQ_PROBE_TTL_OK_MS = 5 * 60_000;
+export const GROQ_PROBE_TTL_FAIL_MS = 30_000;
+
+/** Maximum accepted size of a `/api/ai/plan` request body, in bytes. */
+export const AI_MAX_REQUEST_BYTES = 512 * 1024;
+
+/** Requests allowed per client within `AI_RATE_LIMIT_WINDOW_MS`. */
+export const AI_RATE_LIMIT_MAX_REQUESTS = 10;
+
+/** Length of the rate-limit window, in milliseconds. */
+export const AI_RATE_LIMIT_WINDOW_MS = 60_000;
+
+/**
+ * Reasoning effort for `openai/gpt-oss-*` models. Planning is a structured
+ * extraction task; low effort is faster, cheaper and avoids burning the token
+ * budget on reasoning. Not sent for other models, which may reject the field.
+ */
+export function reasoningEffortFor(model: string): { reasoning_effort: "low" } | Record<string, never> {
+  return model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {};
+}
 
 /** Temperature used for planning requests (low for deterministic output). */
 export const GROQ_TEMPERATURE = 0.1;

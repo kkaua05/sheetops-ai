@@ -3,13 +3,15 @@
  *
  * No raw cell values or samples are ever sent to Groq. The AI never needs to
  * know the identity of individual records — only column names, inferred
- * types, and aggregate statistics (row/empty/unique counts).
+ * types, and aggregate statistics (row/empty/unique counts plus tallies such
+ * as "how many values have extra spaces", see `column-stats.ts`).
  */
 
 import type { Dataset } from "@/types/dataset";
 import type { DatasetProfile } from "@/lib/profiler/profile-dataset";
 import type { AiDatasetProfile } from "@/schemas/ai-plan";
 import { LIMITS } from "@/config/limits";
+import { computeColumnStats, computeRowStats, sampleRows } from "@/lib/ai/column-stats";
 
 /**
  * Build a minimized, sanitized dataset profile for the AI.
@@ -21,6 +23,7 @@ export function sanitizeDatasetProfile(
   profile: DatasetProfile,
   dataset: Dataset,
 ): AiDatasetProfile {
+  const rows = sampleRows(dataset);
   const columns = profile.columns
     .slice(0, LIMITS.MAX_AI_COLUMNS)
     .map((column) => ({
@@ -30,13 +33,21 @@ export function sanitizeDatasetProfile(
       nonEmpty: column.nonEmpty,
       empty: column.empty,
       unique: column.unique,
+      stats: computeColumnStats(rows, column.columnId),
     }));
+  const { emptyRows, duplicateRows } = computeRowStats(
+    rows,
+    columns.map((column) => column.columnId),
+  );
 
   return {
     datasetId: profile.datasetId,
     name: dataset.name,
     rowCount: profile.rowCount,
     columnCount: profile.columnCount,
+    sampleSize: rows.length,
+    emptyRows,
+    duplicateRows,
     columns,
   };
 }

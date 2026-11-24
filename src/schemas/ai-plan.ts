@@ -8,6 +8,25 @@
 import { z } from "zod";
 import { operationSchema } from "./operations";
 
+const count = z.number().int().min(0);
+
+/** Aggregate counts describing a column's content. No values, only tallies. */
+export const aiColumnStatsSchema = z.object({
+  edgeWhitespace: count,
+  multipleSpaces: count,
+  allUpper: count,
+  allLower: count,
+  mixedCase: count,
+  validEmail: count,
+  validCpf: count,
+  validCnpj: count,
+  validPhone: count,
+  dateBr: count,
+  dateIso: count,
+  dateUs: count,
+  numeric: count,
+});
+
 /** A minimized, sanitized column profile sent to the AI. */
 export const aiColumnProfileSchema = z.object({
   columnId: z.string().min(1),
@@ -25,6 +44,8 @@ export const aiColumnProfileSchema = z.object({
   nonEmpty: z.number().int().min(0),
   empty: z.number().int().min(0),
   unique: z.number().int().min(0),
+  /** Tallies over `sampleSize` rows; absent for clients that don't send them. */
+  stats: aiColumnStatsSchema.optional(),
 });
 
 /** A minimized, sanitized dataset profile sent to the AI. */
@@ -33,6 +54,11 @@ export const aiDatasetProfileSchema = z.object({
   name: z.string().min(1),
   rowCount: z.number().int().min(0),
   columnCount: z.number().int().min(0),
+  /** Rows scanned to compute the per-column `stats` (evenly spaced sample). */
+  sampleSize: z.number().int().min(0).optional(),
+  /** Rows where every cell is empty / rows repeated entirely (sample-based). */
+  emptyRows: z.number().int().min(0).optional(),
+  duplicateRows: z.number().int().min(0).optional(),
   columns: z.array(aiColumnProfileSchema).max(100),
 });
 
