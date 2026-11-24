@@ -30,6 +30,24 @@ export const OPERATION_TYPES = [
 
 export type OperationType = (typeof OPERATION_TYPES)[number];
 
+/** Operations that need more than one dataset and cannot run on a single one. */
+export const MULTI_DATASET_OPERATION_TYPES = [
+  "MERGE_DATASETS",
+  "COMPARE_DATASETS",
+  "RECONCILE_DATASETS",
+] as const;
+
+/** Operations the AI planner may propose for the active dataset. */
+export const PLANNABLE_OPERATION_TYPES = OPERATION_TYPES.filter(
+  (type) =>
+    !(MULTI_DATASET_OPERATION_TYPES as readonly string[]).includes(type),
+);
+
+/** Date output formats supported by NORMALIZE_DATE. */
+export const DATE_FORMATS = ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"] as const;
+
+export type DateFormat = (typeof DATE_FORMATS)[number];
+
 /** Case normalization modes. */
 export type CaseMode = "UPPER" | "LOWER" | "TITLE";
 
@@ -75,8 +93,8 @@ export interface NormalizePhoneBrOperation extends BaseOperation {
 export interface NormalizeDateOperation extends BaseOperation {
   type: "NORMALIZE_DATE";
   columns: ColumnTarget[];
-  /** Output format, e.g. "DD/MM/YYYY". */
-  format: string;
+  /** Output format. */
+  format: DateFormat;
 }
 
 export interface NormalizeDocumentOperation extends BaseOperation {

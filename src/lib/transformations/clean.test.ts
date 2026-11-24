@@ -84,7 +84,7 @@ describe("applyClean - NORMALIZE_CASE", () => {
       mode: "TITLE",
       columns: [{ columnId: "c_name", columnName: "Nome" }],
     });
-    expect(result.rows[0].c_name).toBe("João Da Silva");
+    expect(result.rows[0].c_name).toBe("João da Silva");
   });
 });
 
@@ -220,5 +220,66 @@ describe("applyClean - SPLIT_BY_VALUE", () => {
       delimiter: ";",
     });
     expect(result.rows[0].c_tags).toBe("a, b, c");
+  });
+});
+describe("applyClean - TITLE case with accents", () => {
+  const run = (value: string) => {
+    const dataset = makeDataset(columns, [
+      { c_name: value, c_email: "", c_cpf: "", c_cnpj: "", c_tags: "" },
+    ]);
+    return applyClean(dataset, {
+      type: "NORMALIZE_CASE",
+      mode: "TITLE",
+      columns: [{ columnId: "c_name", columnName: "Nome" }],
+    }).dataset.rows[0].c_name;
+  };
+
+  it("capitalizes names that start with an accented letter", () => {
+    expect(run("ÁLVARO ÉRICA")).toBe("Álvaro Érica");
+    expect(run("érica ângela")).toBe("Érica Ângela");
+  });
+
+  it("capitalizes after hyphens and keeps apostrophes inside a word", () => {
+    expect(run("ana-maria")).toBe("Ana-Maria");
+    expect(run("o'brien")).toBe("O'brien");
+  });
+});
+
+describe("applyClean - NORMALIZE_DOCUMENT with numeric cells", () => {
+  it("formats a CPF stored as a number", () => {
+    const dataset = makeDataset(columns, [
+      { c_name: "", c_email: "", c_cpf: 52998224725, c_cnpj: "", c_tags: "" },
+    ]);
+    const { dataset: result, changes } = applyClean(dataset, {
+      type: "NORMALIZE_DOCUMENT",
+      columns: [{ columnId: "c_cpf", columnName: "CPF" }],
+    });
+    expect(result.rows[0].c_cpf).toBe("529.982.247-25");
+    expect(changes).toHaveLength(1);
+    expect(changes[0].before).toBe(52998224725);
+  });
+});
+
+describe("applyClean - TITLE case keeps Portuguese particles lower case", () => {
+  const run = (value: string) =>
+    applyClean(
+      makeDataset(columns, [{ c_name: value, c_email: "", c_cpf: "", c_cnpj: "", c_tags: "" }]),
+      { type: "NORMALIZE_CASE", mode: "TITLE", columns: [{ columnId: "c_name", columnName: "Nome" }] },
+    ).dataset.rows[0].c_name;
+
+  it("keeps da/de/do/das/dos/e lower case inside a name", () => {
+    expect(run("MARIA DA SILVA")).toBe("Maria da Silva");
+    expect(run("josé dos santos e souza")).toBe("José dos Santos e Souza");
+    expect(run("ana de oliveira")).toBe("Ana de Oliveira");
+  });
+
+  it("capitalizes a particle that opens the text, and leaves other words alone", () => {
+    expect(run("DE LUCA")).toBe("De Luca");
+    expect(run("deivid")).toBe("Deivid");
+    expect(run("edna")).toBe("Edna");
+  });
+
+  it("does not change a name that is already right", () => {
+    expect(run("Maria da Silva")).toBe("Maria da Silva");
   });
 });

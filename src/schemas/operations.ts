@@ -8,6 +8,7 @@
  */
 
 import { z } from "zod";
+import { DATE_FORMATS } from "@/types/operations";
 
 /** A column target referenced by id and name. */
 export const columnTargetSchema = z.object({
@@ -53,7 +54,7 @@ export const normalizePhoneBrSchema = baseOperationSchema.extend({
 export const normalizeDateSchema = baseOperationSchema.extend({
   type: z.literal("NORMALIZE_DATE"),
   columns: z.array(columnTargetSchema).min(1).max(100),
-  format: z.string().min(1).max(50),
+  format: z.enum(DATE_FORMATS),
 });
 
 export const normalizeDocumentSchema = baseOperationSchema.extend({

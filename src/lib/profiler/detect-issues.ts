@@ -47,7 +47,7 @@ export function detectIssues(dataset: Dataset): DataIssue[] {
         severity: severityFor("missing_value"),
         columnId: column.id,
         columnName: column.name,
-        message: `${missingCount} missing value(s) in "${column.name}".`,
+        message: `${missingCount} valor(es) ausente(s) em "${column.name}".`,
         value: String(missingCount),
       });
     }
@@ -64,7 +64,7 @@ export function detectIssues(dataset: Dataset): DataIssue[] {
           severity: severityFor("invalid_format"),
           columnId: column.id,
           columnName: column.name,
-          message: `${invalid} invalid email(s) in "${column.name}".`,
+          message: `${invalid} e-mail(s) inválido(s) em "${column.name}".`,
           value: String(invalid),
         });
       }
@@ -82,7 +82,7 @@ export function detectIssues(dataset: Dataset): DataIssue[] {
           severity: severityFor("invalid_format"),
           columnId: column.id,
           columnName: column.name,
-          message: `${invalid} invalid document(s) in "${column.name}".`,
+          message: `${invalid} documento(s) inválido(s) em "${column.name}".`,
           value: String(invalid),
         });
       }
@@ -97,7 +97,7 @@ export function detectIssues(dataset: Dataset): DataIssue[] {
           severity: severityFor("invalid_format"),
           columnId: column.id,
           columnName: column.name,
-          message: `${invalid} invalid phone number(s) in "${column.name}".`,
+          message: `${invalid} telefone(s) inválido(s) em "${column.name}".`,
           value: String(invalid),
         });
       }
@@ -115,7 +115,7 @@ export function detectIssues(dataset: Dataset): DataIssue[] {
           severity: severityFor("invalid_format"),
           columnId: column.id,
           columnName: column.name,
-          message: `${invalid} invalid date(s) in "${column.name}".`,
+          message: `${invalid} data(s) inválida(s) em "${column.name}".`,
           value: String(invalid),
         });
       }
@@ -128,7 +128,9 @@ export function detectIssues(dataset: Dataset): DataIssue[] {
   dataset.rows.forEach((row, index) => {
     const key = dataset.columns
       .map((c) => String(row[c.id] ?? ""))
-      .join("|");
+      // NUL cannot appear in cell text: unlike "|", it never makes two
+      // different rows ("a|b","c" vs "a","b|c") look identical.
+      .join("\u0000");
     if (seen.has(key)) duplicateRows.push(index);
     else seen.add(key);
   });
@@ -138,7 +140,7 @@ export function detectIssues(dataset: Dataset): DataIssue[] {
       id: "duplicate_rows",
       category: "duplicate",
       severity: severityFor("duplicate"),
-      message: `${duplicateRows.length} duplicate row(s) detected.`,
+      message: `${duplicateRows.length} linha(s) duplicada(s) detectada(s).`,
       value: String(duplicateRows.length),
     });
   }

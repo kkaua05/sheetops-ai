@@ -36,6 +36,21 @@ export function isEmptyValue(value: unknown): boolean {
   return false;
 }
 
+/**
+ * Text view of a cell for text-oriented operations (phones, documents).
+ *
+ * Spreadsheets frequently store phones and CPF/CNPJ as numbers, so integer
+ * cells are converted to their digit string. Everything else that is not a
+ * string yields `null` and is left untouched by the caller.
+ */
+export function toText(value: unknown): string | null {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) {
+    return String(value);
+  }
+  return null;
+}
+
 /** Clamp an integer between min and max (inclusive). */
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);

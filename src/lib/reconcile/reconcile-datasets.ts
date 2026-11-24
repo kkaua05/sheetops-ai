@@ -8,6 +8,7 @@
 
 import type { Dataset, DataRow } from "@/types/dataset";
 import type { ReconciliationResult } from "@/types/results";
+import { LIMITS } from "@/config/limits";
 import { cellToKey, normalizeForCompare } from "@/lib/utils";
 import { toCents } from "./money";
 
@@ -18,7 +19,7 @@ export interface ReconcileOptions {
   toleranceCents?: number;
 }
 
-/** Build a stable key for a row from the configured key columns. */
+/** Resolve a column reference (id or header name) to a column id. */
 function resolveColumnId(dataset: Dataset, columnRef: string): string {
   if (dataset.columns.some((column) => column.id === columnRef)) return columnRef;
   return dataset.columns.find(
@@ -28,7 +29,9 @@ function resolveColumnId(dataset: Dataset, columnRef: string): string {
 
 function buildKey(dataset: Dataset, row: DataRow, keyColumns: string[]): string {
   return keyColumns
-    .map((columnId) => cellToKey(row[resolveColumnId(dataset, columnId)]))
+    // Trimmed: files exported from different systems often differ only by
+    // stray spaces around the key, which must not split a match.
+    .map((columnId) => cellToKey(row[resolveColumnId(dataset, columnId)]).trim())
     .join("\u0000");
 }
 
@@ -75,6 +78,10 @@ export function reconcileDatasets(
   let outsideTolerance = 0;
   let totalDifferenceCents = 0;
   const rows: ReconciliationResult["rows"] = [];
+  // Counters stay exact; only the detail list is capped to bound memory.
+  const record = (row: ReconciliationResult["rows"][number]) => {
+    if (rows.length < LIMITS.MAX_RECORDED_DIFFERENCES) rows.push(row);
+  };
 
   const allKeys = new Set([...indexA.keys(), ...indexB.keys()]);
 
@@ -85,14 +92,14 @@ export function reconcileDatasets(
     if (rowsA.length === 0) {
       onlyInB += rowsB.length;
       for (const row of rowsB) {
-        rows.push({ key, status: "only_in_b", valueB: extractCents(datasetB, row, valueColumnB) ?? undefined });
+        record({ key, status: "only_in_b", valueB: extractCents(datasetB, row, valueColumnB) ?? undefined });
       }
       continue;
     }
     if (rowsB.length === 0) {
       onlyInA += rowsA.length;
       for (const row of rowsA) {
-        rows.push({ key, status: "only_in_a", valueA: extractCents(datasetA, row, valueColumnA) ?? undefined });
+        record({ key, status: "only_in_a", valueA: extractCents(datasetA, row, valueColumnA) ?? undefined });
       }
       continue;
     }
@@ -100,10 +107,10 @@ export function reconcileDatasets(
     // Duplicate keys on both sides are ambiguous.
     if (rowsA.length > 1 || rowsB.length > 1) {
       for (const row of rowsA) {
-        rows.push({ key, status: "only_in_a", valueA: extractCents(datasetA, row, valueColumnA) ?? undefined });
+        record({ key, status: "only_in_a", valueA: extractCents(datasetA, row, valueColumnA) ?? undefined });
       }
       for (const row of rowsB) {
-        rows.push({ key, status: "only_in_b", valueB: extractCents(datasetB, row, valueColumnB) ?? undefined });
+        record({ key, status: "only_in_b", valueB: extractCents(datasetB, row, valueColumnB) ?? undefined });
       }
       onlyInA += rowsA.length;
       onlyInB += rowsB.length;
@@ -117,14 +124,14 @@ export function reconcileDatasets(
 
     if (centsA === null || centsB === null) {
       // Non-monetary values: treat as matched if equal, else difference.
-      const rawA = valueColumnA ? a[valueColumnA] : null;
-      const rawB = valueColumnB ? b[valueColumnB] : null;
+      const rawA = valueColumnA ? a[resolveColumnId(datasetA, valueColumnA)] : null;
+      const rawB = valueColumnB ? b[resolveColumnId(datasetB, valueColumnB)] : null;
       if (normalizeForCompare(rawA) === normalizeForCompare(rawB)) {
         matched += 1;
-        rows.push({ key, status: "matched" });
+        record({ key, status: "matched" });
       } else {
         outsideTolerance += 1;
-        rows.push({ key, status: "difference" });
+        record({ key, status: "difference" });
       }
       continue;
     }
@@ -136,7 +143,7 @@ export function reconcileDatasets(
     if (absoluteDiff <= toleranceCents) {
       withinTolerance += 1;
       matched += 1;
-      rows.push({
+      record({
         key,
         status: "matched",
         valueA: centsA,
@@ -145,7 +152,7 @@ export function reconcileDatasets(
       });
     } else {
       outsideTolerance += 1;
-      rows.push({
+      record({
         key,
         status: "difference",
         valueA: centsA,

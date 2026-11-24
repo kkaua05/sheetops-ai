@@ -54,11 +54,9 @@ export function isValidPhoneBr(value: string): boolean {
  * `(DD) XXXX-XXXX`. Returns the original value when invalid.
  */
 export function normalizePhoneBr(value: string): string {
+  if (!isValidPhoneBr(value)) return value;
+
   const digits = stripCountryCode(onlyDigits(value));
-
-  if (digits.length !== 10 && digits.length !== 11) return value;
-  if (!VALID_DDD.has(digits.slice(0, 2))) return value;
-
   const ddd = digits.slice(0, 2);
   if (digits.length === 11) {
     return `(${ddd}) ${digits.slice(2, 7)}-${digits.slice(7)}`;

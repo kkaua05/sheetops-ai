@@ -24,7 +24,7 @@ export function applyNormalizeDate(
   dataset: Dataset,
   operation: NormalizeDateOperation,
 ): { dataset: Dataset; changes: CellChange[] } {
-  const targetFormat = operation.format as DateFormat;
+  const targetFormat = operation.format;
   const changes: CellChange[] = [];
   const rows = dataset.rows.map((row, rowIndex) => {
     let changed = false;

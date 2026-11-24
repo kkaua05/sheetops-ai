@@ -22,7 +22,7 @@ import type {
   SplitByValueOperation,
 } from "@/types/operations";
 import type { CellChange } from "@/types/results";
-import { isEmptyValue, cellToKey } from "@/lib/utils";
+import { isEmptyValue, cellToKey, toText } from "@/lib/utils";
 import { normalizeCpf } from "@/lib/validation/cpf";
 import { normalizeCnpj } from "@/lib/validation/cnpj";
 import { isValidEmail } from "@/lib/validation/email";
@@ -90,6 +90,27 @@ function applyMultipleSpaces(dataset: Dataset, op: NormalizeMultipleSpacesOperat
   return { dataset: withRows(dataset, rows), changes };
 }
 
+/**
+ * Title-case a string with full Unicode awareness. `\w` is ASCII-only, so a
+ * naive `\w\S*` regex turns "ÁLVARO" into "ÁLvaro" and "érica" into "éRica".
+ */
+function toTitleCase(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(
+      /(^|[^\p{L}\p{N}'’])(\p{L}[\p{L}\p{M}]*)/gu,
+      (_match, boundary: string, word: string, offset: number) => {
+        // Portuguese name particles stay lower case ("Maria da Silva"), except
+        // when they open the text.
+        if (offset > 0 && LOWERCASE_PARTICLES.has(word)) return boundary + word;
+        return boundary + word[0].toUpperCase() + word.slice(1);
+      },
+    );
+}
+
+/** Connectors that are not capitalized inside a Brazilian name. */
+const LOWERCASE_PARTICLES: ReadonlySet<string> = new Set(["da", "das", "de", "do", "dos", "e"]);
+
 function applyCase(dataset: Dataset, op: NormalizeCaseOperation) {
   const changes: CellChange[] = [];
   const rows = dataset.rows.map((row, rowIndex) => {
@@ -101,7 +122,7 @@ function applyCase(dataset: Dataset, op: NormalizeCaseOperation) {
         let normalized: string;
         if (op.mode === "UPPER") normalized = value.toUpperCase();
         else if (op.mode === "LOWER") normalized = value.toLowerCase();
-        else normalized = value.replace(/\w\S*/g, (w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+        else normalized = toTitleCase(value);
         if (normalized !== value) {
           next[col.columnId] = normalized;
           changes.push({
@@ -127,22 +148,23 @@ function applyDocument(dataset: Dataset, op: NormalizeDocumentOperation) {
     const next = { ...row };
     for (const col of op.columns) {
       const value = row[col.columnId];
-      if (typeof value === "string") {
-        const digits = value.replace(/\D/g, "");
-        let normalized: string | null = null;
-        if (digits.length === 11) normalized = normalizeCpf(value);
-        else if (digits.length === 14) normalized = normalizeCnpj(value);
-        if (normalized !== null && normalized !== value) {
-          next[col.columnId] = normalized;
-          changes.push({
-            rowIndex,
-            columnId: col.columnId,
-            columnName: col.columnName,
-            before: value,
-            after: normalized,
-          });
-          changed = true;
-        }
+      // Documents are often stored as numbers in spreadsheets.
+      const text = toText(value);
+      if (text === null) continue;
+      const digits = text.replace(/\D/g, "");
+      let normalized: string | null = null;
+      if (digits.length === 11) normalized = normalizeCpf(text);
+      else if (digits.length === 14) normalized = normalizeCnpj(text);
+      if (normalized !== null && normalized !== value) {
+        next[col.columnId] = normalized;
+        changes.push({
+          rowIndex,
+          columnId: col.columnId,
+          columnName: col.columnName,
+          before: value,
+          after: normalized,
+        });
+        changed = true;
       }
     }
     return changed ? next : row;
@@ -249,7 +271,9 @@ function applyDropFullyEmptyRows(dataset: Dataset) {
 }
 
 function applyFilterRows(dataset: Dataset, op: FilterRowsOperation) {
-  const rows = dataset.rows.filter((row) => cellToKey(row[op.columnId]) === op.equals);
+  // Surrounding spaces are ignored on both sides: " 420MB" is the plan "420MB".
+  const wanted = op.equals.trim();
+  const rows = dataset.rows.filter((row) => cellToKey(row[op.columnId]).trim() === wanted);
   return { dataset: withRows(dataset, rows), changes: [] };
 }
 

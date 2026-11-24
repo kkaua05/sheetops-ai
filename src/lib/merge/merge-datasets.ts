@@ -3,7 +3,12 @@
  *
  * Merges multiple datasets into a single dataset using an optional column
  * mapping. The first dataset defines the canonical schema; subsequent
- * datasets are mapped onto it.
+ * datasets are mapped onto it by header name (case/space-insensitive) or by
+ * the explicit `columnMappings`.
+ *
+ * Nothing is dropped silently: columns of later files that have no
+ * counterpart in the base schema, and base columns missing from a later file,
+ * are both reported in `warnings`.
  */
 
 import type { Dataset, DatasetColumn, DataRow } from "@/types/dataset";
@@ -20,6 +25,38 @@ export interface MergeResult {
   warnings: string[];
 }
 
+const nameKey = (name: string): string => name.trim().toLowerCase();
+
+/**
+ * For one dataset, find which source column feeds each base column.
+ * Returns the mapping plus the source columns that matched nothing.
+ */
+function mapToBase(
+  base: Dataset,
+  dataset: Dataset,
+  mapping: Record<string, string> | undefined,
+): { sourceFor: Map<string, string | null>; unmatched: DatasetColumn[] } {
+  const sourceFor = new Map<string, string | null>();
+  const used = new Set<string>();
+
+  for (const target of base.columns) {
+    const byName = dataset.columns.find((c) => nameKey(c.name) === nameKey(target.name));
+    const byMapping = byName
+      ? undefined
+      : dataset.columns.find(
+          (c) => mapping?.[c.name] !== undefined && nameKey(mapping[c.name]) === nameKey(target.name),
+        );
+    const source = byName ?? byMapping;
+    sourceFor.set(target.id, source ? source.id : null);
+    if (source) used.add(source.id);
+  }
+
+  return {
+    sourceFor,
+    unmatched: dataset.columns.filter((c) => !used.has(c.id)),
+  };
+}
+
 /**
  * Merge the datasets referenced by the operation into a single dataset.
  */
@@ -28,7 +65,7 @@ export function mergeDatasets(
   operation: MergeDatasetsOperation,
 ): MergeResult {
   if (datasets.length === 0) {
-    throw new Error("At least one dataset is required to merge.");
+    throw new Error("Selecione ao menos um arquivo para consolidar.");
   }
 
   const base = datasets[0];
@@ -38,69 +75,65 @@ export function mergeDatasets(
   // The base dataset defines the canonical schema.
   const columns: DatasetColumn[] = base.columns.map((column) => ({ ...column }));
 
-  if (operation.addSourceColumn) {
-    columns.push({
-      id: generateId("col"),
-      name: "_source_file",
-      index: columns.length,
-      inferredType: "string",
-    });
-  }
+  const sourceColumn: DatasetColumn | null = operation.addSourceColumn
+    ? {
+        id: generateId("col"),
+        name: "_source_file",
+        index: columns.length,
+        inferredType: "string",
+      }
+    : null;
+  if (sourceColumn) columns.push(sourceColumn);
 
   const rows: DataRow[] = [];
 
   for (const dataset of datasets) {
-    const mapping = operation.columnMappings?.[dataset.id];
+    const { sourceFor, unmatched } = mapToBase(
+      base,
+      dataset,
+      operation.columnMappings?.[dataset.id],
+    );
+
+    const missingColumns = base.columns.filter((c) => sourceFor.get(c.id) === null);
+    if (dataset !== base) {
+      if (unmatched.length > 0) {
+        warnings.push(
+          `Colunas de "${dataset.name}" ignoradas por não existirem no arquivo base: ${unmatched
+            .map((c) => c.name)
+            .join(", ")}.`,
+        );
+      }
+      if (missingColumns.length > 0) {
+        warnings.push(
+          `"${dataset.name}" não possui as colunas: ${missingColumns
+            .map((c) => c.name)
+            .join(", ")}. Os campos ficaram vazios.`,
+        );
+      }
+    }
+
     for (const sourceRow of dataset.rows) {
       const row: DataRow = {};
-      let hasMissing = false;
-
-      for (const targetColumn of base.columns) {
-        const sourceColumn = dataset.columns.find(
-          (column) => column.name.toLowerCase() === targetColumn.name.toLowerCase(),
-        );
-        if (sourceColumn) {
-          row[targetColumn.id] = sourceRow[sourceColumn.id] ?? null;
-        } else {
-          // Try the mapping to find a differently-named source column.
-          const mappedSource = dataset.columns.find(
-            (column) =>
-              mapping?.[column.name]?.toLowerCase() === targetColumn.name.toLowerCase(),
-          );
-          if (mappedSource) {
-            row[targetColumn.id] = sourceRow[mappedSource.id] ?? null;
-          } else {
-            row[targetColumn.id] = null;
-            hasMissing = true;
-          }
-        }
+      for (const target of base.columns) {
+        const sourceId = sourceFor.get(target.id);
+        row[target.id] = sourceId ? (sourceRow[sourceId] ?? null) : null;
       }
-
-      if (operation.addSourceColumn) {
-        const sourceColumn = columns[columns.length - 1];
-        row[sourceColumn.id] = dataset.name;
-      }
-
-      if (hasMissing) warningRows += 1;
+      if (sourceColumn) row[sourceColumn.id] = dataset.name;
+      if (missingColumns.length > 0) warningRows += 1;
       rows.push(row);
     }
   }
 
-  if (warningRows > 0) {
-    warnings.push(
-      `${warningRows} row(s) had columns that could not be mapped and were left empty.`,
-    );
-  }
-
   const merged: Dataset = {
-    id: generateId("dataset"),
-    name: `Merged (${datasets.length} files)`,
+    id: generateId("ds"),
+    name: `Consolidado (${datasets.length} arquivos)`,
     sourceType: base.sourceType,
     columns,
     rows,
     metadata: {
       ...base.metadata,
-      fileName: `merged-${datasets.length}-files`,
+      fileName: `consolidado-${datasets.length}-arquivos`,
+      fileSizeBytes: datasets.reduce((sum, d) => sum + d.metadata.fileSizeBytes, 0),
       importedAt: new Date().toISOString(),
     },
   };

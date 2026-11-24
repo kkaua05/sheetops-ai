@@ -45,12 +45,20 @@ export interface ComparisonResult {
   onlyInB: number;
   changed: number;
   identical: number;
+  /** How many changed rows differ in each column (by display name). */
+  changedByColumn: Record<string, number>;
   /** Detailed row-level differences (bounded). */
   differences: Array<{
     key: string;
     status: "only_in_a" | "only_in_b" | "changed";
     a?: Record<string, string | number | boolean | null>;
     b?: Record<string, string | number | boolean | null>;
+    /** For `changed` rows: exactly which fields differ and how. */
+    fields?: Array<{
+      column: string;
+      a: string | number | boolean | null;
+      b: string | number | boolean | null;
+    }>;
   }>;
 }
 

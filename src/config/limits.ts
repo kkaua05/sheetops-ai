@@ -31,14 +31,31 @@ export const LIMITS = {
   /** Maximum number of columns sent to the AI planner per dataset. */
   MAX_AI_COLUMNS: 100,
 
-  /** Maximum number of sample rows sent to the AI planner per dataset. */
-  MAX_AI_SAMPLE_ROWS: 5,
+  /**
+   * Rows scanned to compute the aggregate statistics sent to the AI planner
+   * (evenly spaced sample). No row values are ever sent, only counts.
+   */
+  MAX_AI_STATS_ROWS: 5_000,
 
   /** Maximum number of rows rendered in the data preview table at once. */
   PREVIEW_PAGE_SIZE: 50,
 
   /** Maximum number of undo steps retained in the session history. */
   MAX_UNDO_HISTORY: 20,
+
+  /**
+   * Maximum number of cell-level changes kept for the change preview and the
+   * audit report. Counters stay exact; only the detail list is capped. The
+   * undo history keeps one result per step, so this also bounds its memory.
+   */
+  MAX_RECORDED_CHANGES: 20_000,
+
+  /**
+   * Maximum number of row-level differences kept from a comparison or
+   * reconciliation (they reference existing rows, so they are cheap). Large
+   * enough for a full report on the biggest accepted file.
+   */
+  MAX_RECORDED_DIFFERENCES: 100_000,
 } as const;
 
 /** Maximum accepted file size, in bytes. */

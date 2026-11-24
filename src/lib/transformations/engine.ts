@@ -19,6 +19,8 @@ import { applyDeduplicate } from "./deduplicate";
 import { applyNormalizePhone } from "./normalize-phone";
 import { applyNormalizeDate } from "./normalize-date";
 import { applyMapColumns } from "./map-columns";
+import { resolveOperationColumns } from "./resolve-columns";
+import { LIMITS } from "@/config/limits";
 import { mergeDatasets, type MergeResult } from "@/lib/merge/merge-datasets";
 import { compareDatasets } from "@/lib/compare/compare-datasets";
 import { reconcileDatasets } from "@/lib/reconcile/reconcile-datasets";
@@ -47,11 +49,19 @@ const CLEAN_OPERATIONS = new Set<Operation["type"]>([
 /**
  * Apply a single operation to a dataset, returning the new dataset and the
  * cell changes it produced.
+ *
+ * Every column reference is resolved against the dataset first; an operation
+ * that points to a column that does not exist throws instead of silently
+ * operating on empty values.
  */
 export function applyOperation(
   dataset: Dataset,
-  operation: Operation,
+  rawOperation: Operation,
 ): { dataset: Dataset; changes: CellChange[] } {
+  const resolved = resolveOperationColumns(rawOperation, dataset.columns);
+  if (!resolved.ok) throw new Error(resolved.message);
+  const operation = resolved.operation;
+
   if (CLEAN_OPERATIONS.has(operation.type)) {
     return applyClean(dataset, operation);
   }
@@ -69,7 +79,7 @@ export function applyOperation(
     case "RECONCILE_DATASETS":
       // Multi-dataset operations are handled by executeMultiDatasetOperation.
       throw new Error(
-        `Operation "${operation.type}" requires multiple datasets and must be executed via executeMultiDatasetOperation.`,
+        "Esta operação envolve vários arquivos. Use os módulos Consolidar, Comparar ou Reconciliar.",
       );
     default:
       return { dataset, changes: [] };
@@ -107,7 +117,7 @@ export function executeMultiDatasetOperation(
       const datasetA = context.datasets[operation.datasetAId];
       const datasetB = context.datasets[operation.datasetBId];
       if (!datasetA || !datasetB) {
-        throw new Error("Both datasets must be present to compare.");
+        throw new Error("Os dois arquivos precisam estar importados para comparar.");
       }
       return {
         kind: "compare",
@@ -121,7 +131,7 @@ export function executeMultiDatasetOperation(
       const datasetA = context.datasets[operation.datasetAId];
       const datasetB = context.datasets[operation.datasetBId];
       if (!datasetA || !datasetB) {
-        throw new Error("Both datasets must be present to reconcile.");
+        throw new Error("Os dois arquivos precisam estar importados para reconciliar.");
       }
       return {
         kind: "reconcile",
@@ -142,6 +152,11 @@ export function executeMultiDatasetOperation(
 
 /**
  * Execute a full operation plan against a dataset.
+ *
+ * A failing operation never aborts the plan: it is reported as a warning and
+ * the remaining operations still run on the last good dataset. `cellsChanged`
+ * is always exact, while the detailed `changes` list is capped at
+ * `LIMITS.MAX_RECORDED_CHANGES` to keep memory bounded on large files.
  */
 export function executePlan(
   dataset: Dataset,
@@ -149,30 +164,37 @@ export function executePlan(
 ): ProcessingResult {
   const warnings: ProcessingWarning[] = [];
   const changes: CellChange[] = [];
+  let cellsChanged = 0;
   let current = dataset;
   let rowsRemoved = 0;
   let rowsAdded = 0;
 
-  for (const operation of plan.operations) {
+  plan.operations.forEach((operation, index) => {
     const beforeRowCount = current.rows.length;
     try {
       const result = applyOperation(current, operation);
       current = result.dataset;
-      changes.push(...result.changes);
+      cellsChanged += result.changes.length;
+      // Plain loop: spreading a very large array into push() overflows the stack.
+      for (const change of result.changes) {
+        if (changes.length >= LIMITS.MAX_RECORDED_CHANGES) break;
+        changes.push(change);
+      }
       const afterRowCount = current.rows.length;
       if (afterRowCount < beforeRowCount) rowsRemoved += beforeRowCount - afterRowCount;
       if (afterRowCount > beforeRowCount) rowsAdded += afterRowCount - beforeRowCount;
     } catch (error) {
+      const reason = error instanceof Error ? error.message : "Falha desconhecida.";
       warnings.push({
         code: "OPERATION_FAILED",
-        message: error instanceof Error ? error.message : "Operation failed.",
+        message: `Operação ${index + 1} (${operation.type}) não foi aplicada: ${reason}`,
       });
     }
-  }
+  });
 
   return {
     dataset: current,
-    cellsChanged: changes.length,
+    cellsChanged,
     rowsRemoved,
     rowsAdded,
     warnings,

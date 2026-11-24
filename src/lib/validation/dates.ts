@@ -6,7 +6,9 @@
  * timezone/format misinterpretation.
  */
 
-export type DateFormat = "DD/MM/YYYY" | "MM/DD/YYYY" | "YYYY-MM-DD";
+import type { DateFormat } from "@/types/operations";
+
+export type { DateFormat };
 
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
