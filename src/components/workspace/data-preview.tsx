@@ -7,38 +7,14 @@
 
 import * as React from "react";
 import type { Dataset } from "@/types/dataset";
-import { calculateDataHealth } from "@/lib/quality/calculate-data-health";
-import { profileDataset } from "@/lib/profiler/profile-dataset";
+import type { DataHealth } from "@/lib/quality/calculate-data-health";
+import { getProfile } from "@/lib/quality/analysis";
+import { HEALTH_LABELS, HEALTH_VARIANTS, TYPE_LABELS } from "@/components/workspace/labels";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
 import { LIMITS } from "@/config/limits";
 import { formatBytes, formatNumber } from "@/lib/utils";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
-
-const HEALTH_LABELS: Record<string, string> = {
-  excellent: "Excelente",
-  good: "Boa",
-  fair: "Regular",
-  poor: "Ruim",
-};
-
-const HEALTH_VARIANTS: Record<string, "success" | "info" | "warning" | "error"> = {
-  excellent: "success",
-  good: "info",
-  fair: "warning",
-  poor: "error",
-};
-
-const TYPE_LABELS: Record<string, string> = {
-  string: "Texto",
-  number: "Número",
-  date: "Data",
-  boolean: "Booleano",
-  email: "E-mail",
-  phone: "Telefone",
-  document: "Documento",
-  unknown: "Desconhecido",
-};
 
 function formatCell(value: string | number | boolean | null): string {
   if (value === null || value === undefined) return "";
@@ -46,10 +22,9 @@ function formatCell(value: string | number | boolean | null): string {
   return String(value);
 }
 
-export function DataPreview({ dataset }: { dataset: Dataset }) {
+export function DataPreview({ dataset, health }: { dataset: Dataset; health: DataHealth }) {
   const [page, setPage] = React.useState(0);
-  const health = React.useMemo(() => calculateDataHealth(dataset), [dataset]);
-  const profile = React.useMemo(() => profileDataset(dataset), [dataset]);
+  const profile = getProfile(dataset);
 
   const pageSize = LIMITS.PREVIEW_PAGE_SIZE;
   const totalPages = Math.max(1, Math.ceil(dataset.rows.length / pageSize));
@@ -90,8 +65,8 @@ export function DataPreview({ dataset }: { dataset: Dataset }) {
         <div className="overflow-x-auto rounded-xl border border-border/80">
           <table className="w-full min-w-[680px] border-collapse text-sm">
             <thead>
-              <tr className="bg-[#f8faf8]">
-                <th className="sticky left-0 z-10 bg-[#f8faf8] px-3 py-3 text-left text-xs font-semibold text-muted-foreground">
+              <tr className="bg-muted">
+                <th className="sticky left-0 z-10 bg-muted px-3 py-3 text-left text-xs font-semibold text-muted-foreground">
                   #
                 </th>
                 {dataset.columns.map((col) => (

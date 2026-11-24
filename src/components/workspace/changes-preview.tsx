@@ -7,8 +7,9 @@
 
 import * as React from "react";
 import type { ProcessingResult } from "@/types/results";
-import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
-import { AlertCircle, CheckCircle2 } from "lucide-react";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Spinner } from "@/components/ui/primitives";
+import { triggerDownload } from "@/lib/spreadsheet/download";
+import { AlertCircle, CheckCircle2, Download } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
 
 const MAX_VISIBLE_CHANGES = 100;
@@ -20,16 +21,53 @@ function formatValue(value: string | number | boolean | null): string {
 }
 
 export function ChangesPreview({ result }: { result: ProcessingResult }) {
+  const [exporting, setExporting] = React.useState(false);
+  const [exportError, setExportError] = React.useState<string | null>(null);
+
+  // Audit trail: what changed, from what, to what — for the record or a client.
+  const exportReport = async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const { exportChangesReport } = await import("@/lib/spreadsheet/export-report");
+      const file = await exportChangesReport({
+        result,
+        datasetName: result.dataset.name,
+        baseName: `relatorio-alteracoes-${result.dataset.name.replace(/\.[^.]+$/, "")}`,
+      });
+      triggerDownload(file.url, file.fileName);
+    } catch {
+      setExportError("Não foi possível gerar o relatório.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const visibleChanges = result.changes.slice(0, MAX_VISIBLE_CHANGES);
-  const hiddenCount = result.changes.length - visibleChanges.length;
+  // `cellsChanged` is exact, while `changes` is capped for memory; the gap is
+  // everything that is not listed below.
+  const hiddenCount = Math.max(0, result.cellsChanged - visibleChanges.length);
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <CheckCircle2 className="size-5 text-success" aria-hidden="true" />
-          Operações aplicadas
+        <CardTitle className="flex flex-wrap items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="size-5 text-success" aria-hidden="true" />
+            Operações aplicadas
+          </span>
+          {result.cellsChanged > 0 && (
+            <Button type="button" variant="outline" size="sm" className="gap-2" onClick={exportReport} disabled={exporting}>
+              {exporting ? <Spinner className="size-4" /> : <Download className="size-4" aria-hidden="true" />}
+              Exportar relatório de alterações
+            </Button>
+          )}
         </CardTitle>
+        {exportError && (
+          <p role="alert" className="text-sm text-destructive">
+            {exportError}
+          </p>
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
         {/* Summary */}

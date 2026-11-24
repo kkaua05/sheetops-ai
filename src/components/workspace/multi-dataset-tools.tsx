@@ -1,40 +1,94 @@
 "use client";
 
+/**
+ * Multi-dataset tools: consolidate (merge), compare and reconcile.
+ *
+ * These modules call the domain functions directly (they are not routed
+ * through the AI plan engine). Compare and reconcile work on a pair of files
+ * chosen by the user; merge works on any selection of two or more files.
+ */
+
 import * as React from "react";
-import { ArrowRightLeft, Check, Layers, Play, Scale, TableProperties } from "lucide-react";
+import {
+  ArrowRightLeft,
+  Check,
+  Download,
+  FileSpreadsheet,
+  Layers,
+  Play,
+  Scale,
+  TableProperties,
+} from "lucide-react";
 import { compareDatasets } from "@/lib/compare/compare-datasets";
 import { mergeDatasets } from "@/lib/merge/merge-datasets";
 import { reconcileDatasets } from "@/lib/reconcile/reconcile-datasets";
+import { formatCents, toCents } from "@/lib/reconcile/money";
+import { formatNumber } from "@/lib/utils";
+import { LIMITS } from "@/config/limits";
+import { triggerDownload } from "@/lib/spreadsheet/download";
 import type { Dataset } from "@/types/dataset";
 import type { ComparisonResult, ReconciliationResult } from "@/types/results";
 import { useWorkspace } from "@/components/workspace/workspace-context";
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
+import { FileUpload, type FileUploadHandle } from "@/components/workspace/file-upload";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Input,
+} from "@/components/ui/primitives";
+
+type Mode = "merge" | "compare" | "reconcile";
 
 interface MultiDatasetToolsProps {
-  mode: "merge" | "compare" | "reconcile";
+  mode: Mode;
+  uploadRef: React.RefObject<FileUploadHandle | null>;
 }
+
+/** Rows listed in result tables; the counters above them are always exact. */
+const VISIBLE_ROWS = 20;
+
+const COPY: Record<Mode, { title: string; description: string }> = {
+  merge: {
+    title: "Consolidar arquivos",
+    description: "Combine dois ou mais datasets em um único arquivo.",
+  },
+  compare: {
+    title: "Comparar datasets",
+    description: "Encontre registros exclusivos, idênticos e modificados entre dois arquivos.",
+  },
+  reconcile: {
+    title: "Reconciliar valores",
+    description: "Compare valores equivalentes entre datasets utilizando uma coluna-chave.",
+  },
+};
+
+const normalizeName = (name: string): string => name.trim().toLowerCase();
+
+/** Keys join several columns with NUL; show them readably. */
+const displayKey = (key: string): string => key.split("\u0000").join(" · ") || "(vazio)";
 
 function SelectField({
   label,
   value,
   onChange,
   options,
-  disabled = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   options: Array<{ value: string; label: string }>;
-  disabled?: boolean;
 }) {
   return (
     <label className="flex flex-col gap-1.5 text-sm">
       <span className="font-medium">{label}</span>
       <select
         value={value}
-        disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
-        className="h-10 rounded-[10px] border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50"
+        className="h-10 rounded-[10px] border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
       >
         <option value="">Selecione...</option>
         {options.map((option) => (
@@ -56,7 +110,18 @@ function Metric({ label, value, tone = "" }: { label: string; value: string | nu
   );
 }
 
-function EmptyState() {
+function ErrorMessage({ message }: { message: string }) {
+  return (
+    <p
+      role="alert"
+      className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+    >
+      {message}
+    </p>
+  );
+}
+
+function EmptyState({ onImport }: { onImport: () => void }) {
   return (
     <Card className="border-dashed bg-card/70">
       <CardContent className="flex flex-col items-center justify-center gap-2 py-16 text-center">
@@ -65,36 +130,79 @@ function EmptyState() {
         <p className="max-w-md text-sm text-muted-foreground">
           Estes módulos precisam de dois ou mais datasets para trabalhar com segurança.
         </p>
+        <Button type="button" variant="outline" size="sm" className="mt-3 gap-2" onClick={onImport}>
+          <FileSpreadsheet className="size-4" aria-hidden="true" />
+          Importar arquivo
+        </Button>
       </CardContent>
     </Card>
   );
 }
 
-function useDatasetPairs(datasets: Record<string, Dataset>, datasetOrder: string[]) {
-  const available = datasetOrder.map((id) => datasets[id]).filter(Boolean);
-  const first = available[0];
-  const second = available[1];
-  const commonColumns = first && second
-    ? first.columns.filter((column) => second.columns.some((candidate) => candidate.name.trim().toLowerCase() === column.name.trim().toLowerCase()))
-    : [];
-  return { available, first, second, commonColumns };
+/** Simple, readable table for the first rows of a result. */
+function ResultTable({
+  caption,
+  headers,
+  rows,
+  total,
+}: {
+  caption: string;
+  headers: string[];
+  rows: React.ReactNode[][];
+  total: number;
+}) {
+  if (rows.length === 0) return null;
+  const hidden = total - rows.length;
+  return (
+    <div className="overflow-x-auto rounded-md border border-border">
+      <table className="w-full border-collapse text-sm">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr className="bg-muted">
+            {headers.map((header) => (
+              <th key={header} className="px-3 py-2 text-left font-medium text-muted-foreground">
+                {header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((cells, rowIndex) => (
+            <tr key={rowIndex} className="border-t border-border">
+              {cells.map((cell, cellIndex) => (
+                <td key={cellIndex} className="whitespace-nowrap px-3 py-1.5">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {hidden > 0 && (
+        <p className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
+          + {formatNumber(hidden)} registro(s) não listado(s).
+        </p>
+      )}
+    </div>
+  );
 }
 
 function MergeTool({ available }: { available: Dataset[] }) {
   const { addDataset } = useWorkspace();
-  const [selected, setSelected] = React.useState<string[]>(available.map((dataset) => dataset.id));
+  // Track exclusions (not selections) so files imported later are selected by
+  // default and removed files never linger in the state.
+  const [excluded, setExcluded] = React.useState<string[]>([]);
   const [addSourceColumn, setAddSourceColumn] = React.useState(true);
   const [result, setResult] = React.useState<{ name: string; rows: number; warnings: string[] } | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [running, setRunning] = React.useState(false);
+
+  const selected = available.filter((dataset) => !excluded.includes(dataset.id));
 
   const toggleDataset = (id: string) => {
-    setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
+    setExcluded((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   };
 
   const handleMerge = () => {
-    if (running) return;
-    setRunning(true);
     setError(null);
     setResult(null);
     if (selected.length < 2) {
@@ -102,85 +210,514 @@ function MergeTool({ available }: { available: Dataset[] }) {
       return;
     }
     try {
-      const merged = mergeDatasets(
-        selected.map((id) => available.find((dataset) => dataset.id === id)).filter((dataset): dataset is Dataset => Boolean(dataset)),
-        { type: "MERGE_DATASETS", datasetIds: selected, addSourceColumn },
-      );
+      const merged = mergeDatasets(selected, {
+        type: "MERGE_DATASETS",
+        datasetIds: selected.map((dataset) => dataset.id),
+        addSourceColumn,
+      });
       addDataset(merged.dataset);
       setResult({ name: merged.dataset.name, rows: merged.totalRows, warnings: merged.warnings });
     } catch (mergeError) {
       setError(mergeError instanceof Error ? mergeError.message : "Não foi possível consolidar os arquivos.");
-    } finally {
-      setRunning(false);
     }
   };
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Layers className="size-5 text-primary" aria-hidden="true" />Consolidar arquivos</CardTitle>
-        <CardDescription>Combine vários datasets usando o primeiro arquivo como esquema principal.</CardDescription>
+        <CardTitle className="flex items-center gap-2">
+          <Layers className="size-5 text-primary" aria-hidden="true" />
+          Consolidar arquivos
+        </CardTitle>
+        <CardDescription>
+          Combine vários datasets usando o primeiro arquivo selecionado como esquema principal.
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-2 sm:grid-cols-2">
           {available.map((dataset) => (
-            <label key={dataset.id} className="flex cursor-pointer items-center gap-3 rounded-xl border border-border/80 p-4 text-sm hover:border-primary/30 hover:bg-accent/40">
-              <input type="checkbox" checked={selected.includes(dataset.id)} onChange={() => toggleDataset(dataset.id)} className="size-4 accent-primary" />
-              <span className="min-w-0"><span className="block truncate font-medium">{dataset.name}</span><span className="text-xs text-muted-foreground">{dataset.rows.length} linhas · {dataset.columns.length} colunas</span></span>
+            <label
+              key={dataset.id}
+              className="flex cursor-pointer items-center gap-3 rounded-xl border border-border/80 p-4 text-sm hover:border-primary/30 hover:bg-accent/40"
+            >
+              <input
+                type="checkbox"
+                checked={!excluded.includes(dataset.id)}
+                onChange={() => toggleDataset(dataset.id)}
+                className="size-4 accent-primary"
+              />
+              <span className="min-w-0">
+                <span className="block truncate font-medium">{dataset.name}</span>
+                <span className="text-xs text-muted-foreground">
+                  {formatNumber(dataset.rows.length)} linhas · {dataset.columns.length} colunas
+                </span>
+              </span>
             </label>
           ))}
         </div>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={addSourceColumn} onChange={(event) => setAddSourceColumn(event.target.checked)} className="size-4 accent-primary" />
-          Adicionar coluna de origem (`_source_file`)
+          <input
+            type="checkbox"
+            checked={addSourceColumn}
+            onChange={(event) => setAddSourceColumn(event.target.checked)}
+            className="size-4 accent-primary"
+          />
+          Adicionar coluna de origem (<code>_source_file</code>)
         </label>
-        <Button onClick={handleMerge} disabled={selected.length < 2 || running} className="gap-2"><Play className="size-4" aria-hidden="true" />{running ? "Consolidando..." : "Consolidar arquivos"}</Button>
-        {error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
-        {result && <div role="status" className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm"><p className="flex items-center gap-2 font-medium text-emerald-700 dark:text-emerald-300"><Check className="size-4" />{result.name} criado com {result.rows} linhas.</p>{result.warnings.map((warning) => <p key={warning} className="mt-1 text-muted-foreground">{warning}</p>)}</div>}
+        <Button onClick={handleMerge} disabled={selected.length < 2} className="gap-2">
+          <Play className="size-4" aria-hidden="true" />
+          Consolidar arquivos
+        </Button>
+        {error && <ErrorMessage message={error} />}
+        {result && (
+          <div role="status" className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm">
+            <p className="flex items-center gap-2 font-medium text-emerald-700 dark:text-emerald-300">
+              <Check className="size-4" aria-hidden="true" />
+              {result.name} criado com {formatNumber(result.rows)} linhas.
+            </p>
+            {result.warnings.map((warning) => (
+              <p key={warning} className="mt-1 text-muted-foreground">
+                {warning}
+              </p>
+            ))}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
 }
 
-function CompareTool({ first, second, commonColumns }: { first: Dataset; second: Dataset; commonColumns: Dataset["columns"] }) {
-  const [keyColumn, setKeyColumn] = React.useState(commonColumns[0]?.name ?? "");
+/** Checkbox group to choose one or more key columns (composite keys). */
+function KeyColumnPicker({
+  columns,
+  selected,
+  onChange,
+}: {
+  columns: Dataset["columns"];
+  selected: string[];
+  onChange: (names: string[]) => void;
+}) {
+  const toggle = (name: string) =>
+    onChange(selected.includes(name) ? selected.filter((item) => item !== name) : [...selected, name]);
+
+  return (
+    <fieldset className="flex flex-col gap-1.5 text-sm">
+      <legend className="font-medium">Coluna(s)-chave</legend>
+      <p className="text-xs text-muted-foreground">
+        Marque mais de uma para combinar colunas (ex.: Cliente + Mês).
+      </p>
+      <div className="flex flex-wrap gap-2 pt-1">
+        {columns.map((column) => {
+          const checked = selected.includes(column.name);
+          return (
+            <label
+              key={column.id}
+              className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-xs transition-colors ${
+                checked ? "border-primary/50 bg-primary/10" : "border-border hover:border-primary/30"
+              }`}
+            >
+              <input
+                type="checkbox"
+                className="size-3.5 accent-primary"
+                checked={checked}
+                onChange={() => toggle(column.name)}
+              />
+              {column.name}
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Generates a report on demand and downloads it. */
+function ExportReportButton({ onExport }: { onExport: () => Promise<void> }) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const click = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onExport();
+    } catch {
+      setError("Não foi possível gerar o relatório.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button type="button" variant="outline" size="sm" className="gap-2" disabled={busy} onClick={click}>
+        <Download className="size-4" aria-hidden="true" />
+        {busy ? "Gerando relatório..." : "Exportar relatório (XLSX)"}
+      </Button>
+      {error && (
+        <span role="alert" className="text-sm text-destructive">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const COMPARE_STATUS: Record<ComparisonResult["differences"][number]["status"], string> = {
+  only_in_a: "Somente em A",
+  only_in_b: "Somente em B",
+  changed: "Alterado",
+};
+
+const showValue = (value: string | number | boolean | null): string =>
+  value === null || value === "" ? "(vazio)" : String(value);
+
+/** "Plano: 220MB → 420MB · Valor: 150 → 200", capped to keep rows readable. */
+function describeChange(difference: ComparisonResult["differences"][number]): string {
+  if (difference.status !== "changed") return "—";
+  const fields = difference.fields ?? [];
+  const shown = fields
+    .slice(0, 3)
+    .map((field) => `${field.column}: ${showValue(field.a)} → ${showValue(field.b)}`)
+    .join(" · ");
+  return fields.length > 3 ? `${shown} · +${fields.length - 3}` : shown;
+}
+
+function CompareTool({ a, b, commonColumns }: { a: Dataset; b: Dataset; commonColumns: Dataset["columns"] }) {
+  const [keys, setKeys] = React.useState<string[]>(() => (commonColumns[0] ? [commonColumns[0].name] : []));
   const [caseInsensitive, setCaseInsensitive] = React.useState(true);
-  const [result, setResult] = React.useState<ComparisonResult | null>(null);
+  const [outcome, setOutcome] = React.useState<{ result: ComparisonResult; keys: string[] } | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [running, setRunning] = React.useState(false);
+
   const run = () => {
-    if (running) return;
-    const column = commonColumns.find((item) => item.name === keyColumn);
-    if (!column) { setError("Selecione uma coluna presente nos dois arquivos."); return; }
-    try { setRunning(true); setError(null); setResult(compareDatasets(first, second, { keyColumns: [column.id], normalize: { trim: true, caseInsensitive } })); } catch (compareError) { setError(compareError instanceof Error ? compareError.message : "Não foi possível comparar os arquivos."); } finally { setRunning(false); }
+    if (keys.length === 0) {
+      setError("Selecione ao menos uma coluna-chave presente nos dois arquivos.");
+      return;
+    }
+    try {
+      setError(null);
+      // Keys go by NAME: the two files may order their columns differently, so
+      // the id of a column in A means nothing in B.
+      setOutcome({
+        keys,
+        result: compareDatasets(a, b, {
+          keyColumns: keys,
+          normalize: { trim: true, caseInsensitive },
+        }),
+      });
+    } catch (compareError) {
+      setError(compareError instanceof Error ? compareError.message : "Não foi possível comparar os arquivos.");
+    }
   };
-  return <Card><CardHeader><CardTitle className="flex items-center gap-2"><ArrowRightLeft className="size-5 text-primary" aria-hidden="true" />Comparar datasets</CardTitle><CardDescription>Encontre registros exclusivos, idênticos e alterados entre dois arquivos.</CardDescription></CardHeader><CardContent className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><SelectField label="Coluna-chave comum" value={keyColumn} onChange={setKeyColumn} options={commonColumns.map((column) => ({ value: column.name, label: column.name }))} /><div className="flex items-end"><label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={caseInsensitive} onChange={(event) => setCaseInsensitive(event.target.checked)} className="size-4 accent-primary" />Ignorar maiúsculas/minúsculas</label></div></div><Button onClick={run} disabled={!keyColumn || running} className="gap-2"><Play className="size-4" aria-hidden="true" />{running ? "Comparando..." : "Executar comparação"}</Button>{error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}{result && <div role="status" className="grid gap-3 sm:grid-cols-4"><Metric label="Somente no arquivo A" value={result.onlyInA} /><Metric label="Somente no arquivo B" value={result.onlyInB} /><Metric label="Alterados" value={result.changed} tone="text-amber-600" /><Metric label="Idênticos" value={result.identical} tone="text-emerald-600" /></div>}</CardContent></Card>;
+
+  const exportReport = async () => {
+    if (!outcome) return;
+    const { exportComparisonReport } = await import("@/lib/spreadsheet/export-report");
+    const file = await exportComparisonReport({
+      result: outcome.result,
+      a,
+      b,
+      keyColumns: outcome.keys,
+      baseName: "relatorio-comparacao",
+    });
+    triggerDownload(file.url, file.fileName);
+  };
+
+  const result = outcome?.result;
+  const total = result ? result.onlyInA + result.onlyInB + result.changed : 0;
+  const ranking = result ? Object.entries(result.changedByColumn).sort((x, y) => y[1] - x[1]) : [];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <ArrowRightLeft className="size-5 text-primary" aria-hidden="true" />
+          Comparar datasets
+        </CardTitle>
+        <CardDescription>Encontre registros exclusivos, idênticos e alterados entre dois arquivos.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <KeyColumnPicker columns={commonColumns} selected={keys} onChange={setKeys} />
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={caseInsensitive}
+            onChange={(event) => setCaseInsensitive(event.target.checked)}
+            className="size-4 accent-primary"
+          />
+          Ignorar maiúsculas/minúsculas
+        </label>
+        <Button onClick={run} disabled={keys.length === 0} className="gap-2">
+          <Play className="size-4" aria-hidden="true" />
+          Executar comparação
+        </Button>
+        {error && <ErrorMessage message={error} />}
+        {result && (
+          <div className="space-y-4">
+            <div role="status" className="grid gap-3 sm:grid-cols-4">
+              <Metric label="Somente no arquivo A" value={formatNumber(result.onlyInA)} />
+              <Metric label="Somente no arquivo B" value={formatNumber(result.onlyInB)} />
+              <Metric label="Alterados" value={formatNumber(result.changed)} tone="text-amber-600" />
+              <Metric label="Idênticos" value={formatNumber(result.identical)} tone="text-emerald-600" />
+            </div>
+            {ranking.length > 0 && (
+              <div>
+                <h3 className="text-sm font-semibold">Colunas que mais divergem</h3>
+                <ul className="mt-2 flex flex-wrap gap-2">
+                  {ranking.slice(0, 6).map(([column, count]) => (
+                    <li key={column}>
+                      <Badge variant="outline">
+                        {column}: {formatNumber(count)}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <ResultTable
+              caption="Registros com diferenças"
+              headers={["Chave", "Situação", "O que mudou"]}
+              total={total}
+              rows={result.differences
+                .slice(0, VISIBLE_ROWS)
+                .map((difference) => [
+                  displayKey(difference.key),
+                  COMPARE_STATUS[difference.status],
+                  describeChange(difference),
+                ])}
+            />
+            {total > 0 && <ExportReportButton onExport={exportReport} />}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 
-function ReconcileTool({ first, second, commonColumns }: { first: Dataset; second: Dataset; commonColumns: Dataset["columns"] }) {
-  const [keyColumn, setKeyColumn] = React.useState(commonColumns[0]?.name ?? "");
-  const [valueColumnA, setValueColumnA] = React.useState(first.columns.find((column) => /valor|preço|preco|total|plano|amount|value/i.test(column.name))?.name ?? first.columns[0]?.name ?? "");
-  const [valueColumnB, setValueColumnB] = React.useState(second.columns.find((column) => column.name === valueColumnA)?.name ?? second.columns[0]?.name ?? "");
+const RECONCILE_STATUS: Record<ReconciliationResult["rows"][number]["status"], string> = {
+  matched: "Conciliado",
+  only_in_a: "Somente em A",
+  only_in_b: "Somente em B",
+  difference: "Diferença",
+};
+
+const formatMoney = (cents: number | undefined): string =>
+  cents === undefined ? "—" : `R$ ${formatCents(cents)}`;
+
+interface ReconcileOutcome {
+  result: ReconciliationResult;
+  keys: string[];
+  valueColumnA: string;
+  valueColumnB: string;
+  toleranceCents: number;
+}
+
+function ReconcileTool({ a, b, commonColumns }: { a: Dataset; b: Dataset; commonColumns: Dataset["columns"] }) {
+  const [keys, setKeys] = React.useState<string[]>(() => (commonColumns[0] ? [commonColumns[0].name] : []));
+  const [valueColumnA, setValueColumnA] = React.useState(
+    () =>
+      a.columns.find((column) => /valor|pre[çc]o|total|montante|saldo|amount|value|price/i.test(column.name))?.name ??
+      a.columns[0]?.name ??
+      "",
+  );
+  const [valueColumnB, setValueColumnB] = React.useState(
+    () =>
+      b.columns.find((column) => normalizeName(column.name) === normalizeName(valueColumnA))?.name ??
+      b.columns[0]?.name ??
+      "",
+  );
   const [tolerance, setTolerance] = React.useState("0");
-  const [result, setResult] = React.useState<ReconciliationResult | null>(null);
+  const [outcome, setOutcome] = React.useState<ReconcileOutcome | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [running, setRunning] = React.useState(false);
+
   const run = () => {
-    if (running) return;
-    const key = commonColumns.find((column) => column.name === keyColumn);
-    if (!key) { setError("Selecione uma coluna-chave presente nos dois arquivos."); return; }
-    try { setRunning(true); setError(null); setResult(reconcileDatasets(first, second, { keyColumns: [key.id], valueColumnA, valueColumnB, toleranceCents: Math.max(0, Math.round(Number(tolerance) * 100)) })); } catch (reconcileError) { setError(reconcileError instanceof Error ? reconcileError.message : "Não foi possível reconciliar os arquivos."); } finally { setRunning(false); }
+    if (keys.length === 0) {
+      setError("Selecione ao menos uma coluna-chave presente nos dois arquivos.");
+      return;
+    }
+    // Same parser as the reconciliation itself, so "0,05" and "0.05" both work.
+    const toleranceCents = toCents(tolerance.trim() === "" ? "0" : tolerance);
+    if (toleranceCents === null || toleranceCents < 0) {
+      setError("Informe uma tolerância válida (ex.: 0,05).");
+      return;
+    }
+    try {
+      setError(null);
+      setOutcome({
+        keys,
+        valueColumnA,
+        valueColumnB,
+        toleranceCents,
+        // Keys go by NAME: the two files may order their columns differently.
+        result: reconcileDatasets(a, b, { keyColumns: keys, valueColumnA, valueColumnB, toleranceCents }),
+      });
+    } catch (reconcileError) {
+      setError(reconcileError instanceof Error ? reconcileError.message : "Não foi possível reconciliar os arquivos.");
+    }
   };
-  return <Card><CardHeader><CardTitle className="flex items-center gap-2"><Scale className="size-5 text-primary" aria-hidden="true" />Reconciliar valores</CardTitle><CardDescription>Compare valores entre arquivos usando centavos inteiros e tolerância explícita.</CardDescription></CardHeader><CardContent className="space-y-4"><div className="grid gap-4 md:grid-cols-2"><SelectField label="Coluna-chave" value={keyColumn} onChange={setKeyColumn} options={commonColumns.map((column) => ({ value: column.name, label: column.name }))} /><label className="flex flex-col gap-1.5 text-sm"><span className="font-medium">Tolerância (R$)</span><Input type="number" min="0" step="0.01" value={tolerance} onChange={(event) => setTolerance(event.target.value)} /></label><SelectField label={`Valor em ${first.name}`} value={valueColumnA} onChange={setValueColumnA} options={first.columns.map((column) => ({ value: column.name, label: column.name }))} /><SelectField label={`Valor em ${second.name}`} value={valueColumnB} onChange={setValueColumnB} options={second.columns.map((column) => ({ value: column.name, label: column.name }))} /></div><Button onClick={run} disabled={!keyColumn || !valueColumnA || !valueColumnB || running} className="gap-2"><Play className="size-4" aria-hidden="true" />{running ? "Reconciliando..." : "Executar reconciliação"}</Button>{error && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}{result && <div role="status" className="grid gap-3 sm:grid-cols-3"><Metric label="Conciliados" value={result.matched} tone="text-emerald-600" /><Metric label="Fora da tolerância" value={result.outsideTolerance} tone="text-amber-600" /><Metric label="Somente em um arquivo" value={result.onlyInA + result.onlyInB} /><Metric label="Diferença total" value={`R$ ${(result.totalDifferenceCents / 100).toFixed(2).replace('.', ',')}`} /></div>}</CardContent></Card>;
+
+  const exportReport = async () => {
+    if (!outcome) return;
+    const { exportReconciliationReport } = await import("@/lib/spreadsheet/export-report");
+    const file = await exportReconciliationReport({
+      result: outcome.result,
+      a,
+      b,
+      keyColumns: outcome.keys,
+      valueColumnA: outcome.valueColumnA,
+      valueColumnB: outcome.valueColumnB,
+      toleranceCents: outcome.toleranceCents,
+      baseName: "relatorio-reconciliacao",
+    });
+    triggerDownload(file.url, file.fileName);
+  };
+
+  const result = outcome?.result;
+  const unmatched = result ? result.rows.filter((row) => row.status !== "matched") : [];
+  const totalUnmatched = result ? result.outsideTolerance + result.onlyInA + result.onlyInB : 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Scale className="size-5 text-primary" aria-hidden="true" />
+          Reconciliar valores
+        </CardTitle>
+        <CardDescription>Compare valores entre arquivos usando centavos inteiros e tolerância explícita.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <KeyColumnPicker columns={commonColumns} selected={keys} onChange={setKeys} />
+        <div className="grid gap-4 md:grid-cols-2">
+          <SelectField
+            label={`Valor em ${a.name}`}
+            value={valueColumnA}
+            onChange={setValueColumnA}
+            options={a.columns.map((column) => ({ value: column.name, label: column.name }))}
+          />
+          <SelectField
+            label={`Valor em ${b.name}`}
+            value={valueColumnB}
+            onChange={setValueColumnB}
+            options={b.columns.map((column) => ({ value: column.name, label: column.name }))}
+          />
+          <label className="flex flex-col gap-1.5 text-sm">
+            <span className="font-medium">Tolerância (R$)</span>
+            <Input
+              type="text"
+              inputMode="decimal"
+              value={tolerance}
+              onChange={(event) => setTolerance(event.target.value)}
+            />
+          </label>
+        </div>
+        <Button onClick={run} disabled={keys.length === 0 || !valueColumnA || !valueColumnB} className="gap-2">
+          <Play className="size-4" aria-hidden="true" />
+          Executar reconciliação
+        </Button>
+        {error && <ErrorMessage message={error} />}
+        {result && (
+          <div className="space-y-4">
+            <div role="status" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Metric label="Conciliados" value={formatNumber(result.matched)} tone="text-emerald-600" />
+              <Metric label="Fora da tolerância" value={formatNumber(result.outsideTolerance)} tone="text-amber-600" />
+              <Metric label="Somente em um arquivo" value={formatNumber(result.onlyInA + result.onlyInB)} />
+              <Metric label="Diferença total" value={formatMoney(result.totalDifferenceCents)} />
+            </div>
+            <ResultTable
+              caption="Registros não conciliados"
+              headers={["Chave", "Situação", "Valor A", "Valor B", "Diferença"]}
+              total={totalUnmatched}
+              rows={unmatched.slice(0, VISIBLE_ROWS).map((row) => [
+                displayKey(row.key),
+                <Badge key="status" variant="outline">
+                  {RECONCILE_STATUS[row.status]}
+                </Badge>,
+                formatMoney(row.valueA),
+                formatMoney(row.valueB),
+                formatMoney(row.differenceCents),
+              ])}
+            />
+            {totalUnmatched > 0 && <ExportReportButton onExport={exportReport} />}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 
-export function MultiDatasetTools({ mode }: MultiDatasetToolsProps) {
+/** Compare and reconcile work on a pair of files; let the user choose which. */
+function PairTools({ mode, available }: { mode: "compare" | "reconcile"; available: Dataset[] }) {
+  const [aId, setAId] = React.useState(available[0].id);
+  const [bId, setBId] = React.useState(available[1].id);
+
+  // Derive effective choices so a removed or duplicated selection self-heals.
+  const a = available.find((dataset) => dataset.id === aId) ?? available[0];
+  const b =
+    available.find((dataset) => dataset.id === bId && dataset.id !== a.id) ??
+    available.find((dataset) => dataset.id !== a.id) ??
+    available[1];
+
+  const commonColumns = a.columns.filter((column) =>
+    b.columns.some((candidate) => normalizeName(candidate.name) === normalizeName(column.name)),
+  );
+
+  const options = (excludeId: string) =>
+    available
+      .filter((dataset) => dataset.id !== excludeId)
+      .map((dataset) => ({ value: dataset.id, label: dataset.name }));
+
+  return (
+    <div className="flex flex-col gap-5">
+      <Card>
+        <CardContent className="grid gap-4 pt-6 sm:grid-cols-2">
+          <SelectField label="Arquivo A" value={a.id} onChange={setAId} options={options(b.id)} />
+          <SelectField label="Arquivo B" value={b.id} onChange={setBId} options={options(a.id)} />
+        </CardContent>
+      </Card>
+      {commonColumns.length === 0 ? (
+        <ErrorMessage message="Os dois arquivos não possuem colunas com o mesmo nome para usar como chave." />
+      ) : mode === "compare" ? (
+        <CompareTool key={`${a.id}:${b.id}`} a={a} b={b} commonColumns={commonColumns} />
+      ) : (
+        <ReconcileTool key={`${a.id}:${b.id}`} a={a} b={b} commonColumns={commonColumns} />
+      )}
+    </div>
+  );
+}
+
+export function MultiDatasetTools({ mode, uploadRef }: MultiDatasetToolsProps) {
   const { datasets, datasetOrder } = useWorkspace();
-  const { available, first, second, commonColumns } = useDatasetPairs(datasets, datasetOrder);
-  const copy = {
-    merge: ["Consolidar arquivos", "Combine dois ou mais datasets em um único arquivo."],
-    compare: ["Comparar datasets", "Encontre registros exclusivos, idênticos e modificados entre dois arquivos."],
-    reconcile: ["Reconciliar valores", "Compare valores equivalentes entre datasets utilizando uma coluna-chave."],
-  }[mode];
-  return <div className="flex flex-col gap-7"><div><h1 className="text-2xl font-semibold tracking-tight sm:text-[30px]">{copy[0]}</h1><p className="mt-2 text-sm text-muted-foreground">{copy[1]}</p></div>{available.length < 2 ? <EmptyState /> : mode === "merge" ? <MergeTool available={available} /> : !first || !second ? <EmptyState /> : mode === "compare" ? <CompareTool first={first} second={second} commonColumns={commonColumns} /> : <ReconcileTool first={first} second={second} commonColumns={commonColumns} />}</div>;
+  const available = datasetOrder.map((id) => datasets[id]).filter((dataset): dataset is Dataset => Boolean(dataset));
+  const copy = COPY[mode];
+  const openImport = () => uploadRef.current?.open();
+
+  return (
+    <div className="flex flex-col gap-7">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-[30px]">{copy.title}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">{copy.description}</p>
+        </div>
+        {available.length >= 2 && available.length < LIMITS.MAX_FILES_PER_OPERATION && (
+          <Button type="button" variant="outline" onClick={openImport} className="gap-2">
+            <FileSpreadsheet className="size-4" aria-hidden="true" />
+            Importar arquivo
+          </Button>
+        )}
+      </div>
+
+      {/* Headless importer so files can be added without leaving this module. */}
+      <div className="hidden">
+        <FileUpload ref={uploadRef} />
+      </div>
+
+      {available.length < 2 ? (
+        <EmptyState onImport={openImport} />
+      ) : mode === "merge" ? (
+        <MergeTool available={available} />
+      ) : (
+        <PairTools mode={mode} available={available} />
+      )}
+    </div>
+  );
 }

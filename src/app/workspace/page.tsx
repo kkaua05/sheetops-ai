@@ -24,6 +24,7 @@ import {
   LockKeyhole,
   Moon,
   Rows3,
+  ShieldCheck,
   Sun,
   Table2,
   Wand2,
@@ -35,16 +36,19 @@ import { AiPlanningPanel } from "@/components/workspace/ai-planning-panel";
 import { ExportToolbar } from "@/components/workspace/export-toolbar";
 import { ChangesPreview } from "@/components/workspace/changes-preview";
 import { MultiDatasetTools } from "@/components/workspace/multi-dataset-tools";
-import { calculateDataHealth } from "@/lib/quality/calculate-data-health";
+import { getHealth } from "@/lib/quality/analysis";
+import { QualityPanel } from "@/components/workspace/quality-panel";
+import { RecipesPanel } from "@/components/workspace/recipes-panel";
 import { formatNumber } from "@/lib/utils";
 import { useTheme } from "@/components/theme/theme-provider";
 import { Button, StatCard, Tooltip } from "@/components/ui/primitives";
 import type { Dataset } from "@/types/dataset";
 
-type ModuleId = "overview" | "clean" | "merge" | "compare" | "reconcile";
+type ModuleId = "overview" | "quality" | "clean" | "merge" | "compare" | "reconcile";
 
 const MODULES: Array<{ id: ModuleId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: "overview", label: "Visão geral", icon: Table2 },
+  { id: "quality", label: "Qualidade", icon: ShieldCheck },
   { id: "clean", label: "Limpeza com IA", icon: Wand2 },
   { id: "merge", label: "Consolidar", icon: Layers },
   { id: "compare", label: "Comparar", icon: GitCompareArrows },
@@ -202,10 +206,11 @@ function WorkspaceShell() {
             {activeModule === "overview" && (
               <OverviewModule dataset={activeDataset} datasets={datasets} datasetOrder={datasetOrder} uploadRef={uploadRef} />
             )}
+            {activeModule === "quality" && <QualityModule dataset={activeDataset} uploadRef={uploadRef} />}
             {activeModule === "clean" && <CleanModule dataset={activeDataset} uploadRef={uploadRef} />}
-            {activeModule === "merge" && <MultiDatasetTools mode="merge" />}
-            {activeModule === "compare" && <MultiDatasetTools mode="compare" />}
-            {activeModule === "reconcile" && <MultiDatasetTools mode="reconcile" />}
+            {activeModule === "merge" && <MultiDatasetTools mode="merge" uploadRef={uploadRef} />}
+            {activeModule === "compare" && <MultiDatasetTools mode="compare" uploadRef={uploadRef} />}
+            {activeModule === "reconcile" && <MultiDatasetTools mode="reconcile" uploadRef={uploadRef} />}
           </div>
         </main>
       </div>
@@ -224,8 +229,6 @@ function OverviewModule({
   datasetOrder: string[];
   uploadRef: React.RefObject<FileUploadHandle | null>;
 }) {
-  const { lastResult } = useWorkspace();
-
   if (!dataset) {
     return (
       <div className="flex flex-col gap-7">
@@ -244,7 +247,31 @@ function OverviewModule({
     );
   }
 
-  const health = calculateDataHealth(dataset);
+  return (
+    <OverviewDashboard
+      dataset={dataset}
+      datasets={datasets}
+      datasetOrder={datasetOrder}
+      uploadRef={uploadRef}
+    />
+  );
+}
+
+function OverviewDashboard({
+  dataset,
+  datasets,
+  datasetOrder,
+  uploadRef,
+}: {
+  dataset: Dataset;
+  datasets: Record<string, Dataset>;
+  datasetOrder: string[];
+  uploadRef: React.RefObject<FileUploadHandle | null>;
+}) {
+  const { lastResult } = useWorkspace();
+  // Scanning every cell is expensive; recompute only when the dataset changes,
+  // not on every unrelated re-render (toasts, theme toggle, ...).
+  const health = getHealth(dataset);
   const totalRows = datasetOrder.reduce((sum, id) => sum + (datasets[id]?.rows.length ?? 0), 0);
 
   return (
@@ -283,7 +310,30 @@ function OverviewModule({
 
       <ExportToolbar dataset={dataset} />
       {lastResult && <ChangesPreview result={lastResult} />}
-      <DataPreview dataset={dataset} />
+      <DataPreview dataset={dataset} health={health} />
+    </div>
+  );
+}
+
+function QualityModule({ dataset, uploadRef }: { dataset?: Dataset; uploadRef: React.RefObject<FileUploadHandle | null> }) {
+  const header = (
+    <PageHeader
+      title="Qualidade dos dados"
+      description="Veja o que está errado na planilha e corrija com um clique, sem precisar de IA."
+    />
+  );
+  if (!dataset) {
+    return (
+      <div className="flex flex-col gap-7">
+        {header}
+        <FileUpload ref={uploadRef} />
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-7">
+      {header}
+      <QualityPanel dataset={dataset} />
     </div>
   );
 }
@@ -301,6 +351,7 @@ function CleanModule({ dataset, uploadRef }: { dataset?: Dataset; uploadRef: Rea
     <div className="flex flex-col gap-7">
       <PageHeader title="Limpeza com IA" description="Descreva em linguagem natural o que deseja corrigir nos dados." />
       <AiPlanningPanel dataset={dataset} />
+      <RecipesPanel dataset={dataset} />
     </div>
   );
 }

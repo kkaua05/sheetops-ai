@@ -12,20 +12,10 @@ import * as React from "react";
 import type { Dataset } from "@/types/dataset";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { Button, Spinner } from "@/components/ui/primitives";
+import { triggerDownload } from "@/lib/spreadsheet/download";
 import { FileSpreadsheet, FileText, Undo2 } from "lucide-react";
 
 type ExportFormat = "xlsx" | "csv";
-
-function triggerDownload(url: string, fileName: string) {
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  // Revoke the object URL after the download has been initiated.
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
 
 export function ExportToolbar({ dataset }: { dataset: Dataset }) {
   const { undo, canUndo } = useWorkspace();
