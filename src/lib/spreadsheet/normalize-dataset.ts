@@ -16,6 +16,7 @@ import type {
   SourceType,
 } from "@/types/dataset";
 import { generateId } from "@/lib/utils";
+import { SpreadsheetError } from "./errors";
 
 /** A raw row as produced by the parsers (values keyed by header or index). */
 export type RawRow = Record<string, unknown>;
@@ -32,8 +33,11 @@ export interface NormalizeOptions {
 export function coerceCellValue(value: unknown): CellValue {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") {
-    const trimmed = value.trim();
-    return trimmed.length === 0 ? null : trimmed;
+    // Keep the text exactly as written. Stripping spaces on import would hide
+    // the very problems the cleaning tools exist to find (and make
+    // TRIM_WHITESPACE a no-op on every imported file). Cells holding only
+    // whitespace count as empty.
+    return value.trim().length === 0 ? null : value;
   }
   if (typeof value === "number") {
     return Number.isFinite(value) ? value : null;
@@ -65,13 +69,21 @@ export function normalizeDataset(
   options: NormalizeOptions,
 ): Dataset {
   if (rawRows.length > LIMITS.MAX_ROWS) {
-    throw new Error(
-      `File exceeds the maximum of ${LIMITS.MAX_ROWS.toLocaleString("pt-BR")} rows.`,
+    throw new SpreadsheetError(
+      "TOO_MANY_ROWS",
+      `O arquivo excede o limite de ${LIMITS.MAX_ROWS.toLocaleString("pt-BR")} linhas.`,
     );
   }
   if (headers.length > LIMITS.MAX_COLUMNS) {
-    throw new Error(
-      `File exceeds the maximum of ${LIMITS.MAX_COLUMNS} columns.`,
+    throw new SpreadsheetError(
+      "TOO_MANY_COLUMNS",
+      `O arquivo excede o limite de ${LIMITS.MAX_COLUMNS} colunas.`,
+    );
+  }
+  if (rawRows.length === 0) {
+    throw new SpreadsheetError(
+      "EMPTY_FILE",
+      "O arquivo não contém linhas de dados.",
     );
   }
 
@@ -85,7 +97,7 @@ export function normalizeDataset(
     usedIds.add(id);
     return {
       id,
-      name: name.length > 0 ? name : `Column ${index + 1}`,
+      name: name.length > 0 ? name : `Coluna ${index + 1}`,
       index,
       inferredType: "unknown",
     };
@@ -94,7 +106,9 @@ export function normalizeDataset(
   const rows: DataRow[] = rawRows.map((raw) => {
     const row: DataRow = {};
     for (const column of columns) {
-      const rawValue = raw[column.name] ?? raw[String(column.index)];
+      // Look up by the original header: the display name may have been
+      // replaced (blank header) and would no longer match the raw key.
+      const rawValue = raw[headers[column.index]] ?? raw[String(column.index)];
       row[column.id] = coerceCellValue(rawValue);
     }
     return row;

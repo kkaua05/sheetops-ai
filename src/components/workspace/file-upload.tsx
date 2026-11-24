@@ -30,6 +30,15 @@ const ERROR_MESSAGES: Record<FileError["code"], string> = {
   PARSING_ERROR: "Ocorreu um erro ao processar o arquivo.",
 };
 
+/**
+ * Typed errors already carry a specific pt-BR message (line of a bad quote,
+ * which limit was hit, ...). Only unexpected failures fall back to the
+ * generic text, since their raw message may be technical or in English.
+ */
+function messageFor(error: FileError): string {
+  return error.code === "PARSING_ERROR" ? ERROR_MESSAGES.PARSING_ERROR : error.message;
+}
+
 const STATUS_LABELS: Record<string, string> = {
   reading: "Lendo arquivo...",
   parsing: "Analisando estrutura...",
@@ -57,10 +66,22 @@ export const FileUpload = React.forwardRef<FileUploadHandle>(function FileUpload
 
   const handleFiles = React.useCallback(
     async (files: FileList | File[]) => {
-      const file = Array.from(files)[0];
-      if (!file) return;
-      const dataset = await parseFile(file);
-      if (dataset) {
+      const list = Array.from(files);
+      if (list.length === 0) return;
+
+      // Several files can be dropped at once (needed for merge/compare).
+      const accepted = list.slice(0, LIMITS.MAX_FILES_PER_OPERATION);
+      if (list.length > accepted.length) {
+        toast({
+          variant: "info",
+          title: `Apenas ${accepted.length} arquivos foram importados.`,
+          description: `O limite é de ${LIMITS.MAX_FILES_PER_OPERATION} arquivos por vez.`,
+        });
+      }
+
+      for (const file of accepted) {
+        const dataset = await parseFile(file);
+        if (!dataset) continue;
         addDataset(dataset);
         toast({
           variant: "success",
@@ -77,7 +98,7 @@ export const FileUpload = React.forwardRef<FileUploadHandle>(function FileUpload
       toast({
         variant: "error",
         title: "Não foi possível importar o arquivo.",
-        description: ERROR_MESSAGES[error.code] ?? error.message,
+        description: messageFor(error),
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -124,6 +145,7 @@ export const FileUpload = React.forwardRef<FileUploadHandle>(function FileUpload
           ref={inputRef}
           type="file"
           accept=".xlsx,.csv"
+          multiple
           className="hidden"
           onChange={(e) => {
             if (e.target.files) void handleFiles(e.target.files);
@@ -168,7 +190,7 @@ export const FileUpload = React.forwardRef<FileUploadHandle>(function FileUpload
           className="mt-3 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
         >
           <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <span>{ERROR_MESSAGES[error.code] ?? error.message}</span>
+          <span>{messageFor(error)}</span>
         </div>
       )}
     </Card>

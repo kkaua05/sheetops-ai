@@ -37,8 +37,9 @@ export async function exportXlsx(
   for (const row of dataset.rows) {
     const values = dataset.columns.map((column) => {
       const value = row[column.id];
-      // Write strings as strings so they are never interpreted as formulas.
-      return value === null ? "" : value;
+      // ExcelJS stores strings as text cells, so they are never evaluated as
+      // formulas. `null` stays a genuinely empty cell (not an empty string).
+      return value;
     });
     worksheet.addRow(values);
   }

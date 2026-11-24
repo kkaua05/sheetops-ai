@@ -1,0 +1,142 @@
+// @vitest-environment node
+import { describe, it, expect } from "vitest";
+import ExcelJS from "exceljs";
+import { parseXlsx } from "./parse-xlsx";
+import { SpreadsheetError } from "./errors";
+
+type Build = (workbook: ExcelJS.Workbook) => void;
+
+async function toBuffer(build: Build): Promise<ArrayBuffer> {
+  const workbook = new ExcelJS.Workbook();
+  build(workbook);
+  return (await workbook.xlsx.writeBuffer()) as unknown as ArrayBuffer;
+}
+
+const options = { fileName: "t.xlsx", fileSizeBytes: 10 };
+
+const valuesOf = (dataset: Awaited<ReturnType<typeof parseXlsx>>, columnName: string) => {
+  const column = dataset.columns.find((c) => c.name === columnName);
+  if (!column) throw new Error(`no column ${columnName}`);
+  return dataset.rows.map((row) => row[column.id]);
+};
+
+describe("parseXlsx - cell values", () => {
+  it("reads the cached result of formula cells instead of [object Object]", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.addRow(["Item", "Total"]);
+      ws.addRow(["a", { formula: "1+1", result: 2 }]);
+      ws.addRow(["b", { formula: "A1&A2", result: "texto" }]);
+    });
+    const dataset = await parseXlsx(buffer, options);
+    expect(valuesOf(dataset, "Total")).toEqual([2, "texto"]);
+  });
+
+  it("flattens rich text and hyperlinks to their visible text", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.addRow(["Descrição", "Site"]);
+      ws.addRow([
+        { richText: [{ text: "Olá " }, { text: "mundo", font: { bold: true } }] },
+        { text: "meu site", hyperlink: "https://example.com" },
+      ]);
+    });
+    const dataset = await parseXlsx(buffer, options);
+    expect(valuesOf(dataset, "Descrição")).toEqual(["Olá mundo"]);
+    expect(valuesOf(dataset, "Site")).toEqual(["meu site"]);
+  });
+
+  it("turns Excel dates into plain dates the date tools understand", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.addRow(["Quando"]);
+      ws.addRow([new Date(Date.UTC(2024, 0, 15))]);
+      ws.addRow([new Date(Date.UTC(2024, 11, 31, 10, 30, 5))]);
+    });
+    const dataset = await parseXlsx(buffer, options);
+    expect(valuesOf(dataset, "Quando")).toEqual(["2024-01-15", "2024-12-31 10:30:05"]);
+  });
+
+  it("keeps numbers and booleans as their native types", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.addRow(["N", "B"]);
+      ws.addRow([10.5, true]);
+    });
+    const dataset = await parseXlsx(buffer, options);
+    expect(valuesOf(dataset, "N")).toEqual([10.5]);
+    expect(valuesOf(dataset, "B")).toEqual([true]);
+  });
+});
+
+describe("parseXlsx - structure", () => {
+  it("uses the first non-empty row as header even when earlier rows are blank", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.getRow(3).values = ["Nome", "Cidade"];
+      ws.getRow(4).values = ["Ana", "SP"];
+    });
+    const dataset = await parseXlsx(buffer, options);
+    expect(dataset.columns.map((c) => c.name)).toEqual(["Nome", "Cidade"]);
+    expect(dataset.rows).toHaveLength(1);
+    expect(valuesOf(dataset, "Nome")).toEqual(["Ana"]);
+  });
+
+  it("keeps data of columns whose header repeats", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.addRow(["Nome", "Nome"]);
+      ws.addRow(["Ana", "Bia"]);
+    });
+    const dataset = await parseXlsx(buffer, options);
+    expect(dataset.columns.map((c) => c.name)).toEqual(["Nome", "Nome (2)"]);
+    expect(valuesOf(dataset, "Nome")).toEqual(["Ana"]);
+    expect(valuesOf(dataset, "Nome (2)")).toEqual(["Bia"]);
+  });
+
+  it("names blank headers and does not crash on gaps in the header row", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.getRow(1).values = ["A", undefined, "C"];
+      ws.getRow(2).values = [1, 2, 3];
+    });
+    const dataset = await parseXlsx(buffer, options);
+    expect(dataset.columns.map((c) => c.name)).toEqual(["A", "Coluna 2", "C"]);
+    expect(valuesOf(dataset, "Coluna 2")).toEqual([2]);
+  });
+
+  it("skips an empty first sheet and reads the first sheet with data", async () => {
+    const buffer = await toBuffer((wb) => {
+      wb.addWorksheet("Vazia");
+      const ws = wb.addWorksheet("Dados");
+      ws.addRow(["X"]);
+      ws.addRow(["1"]);
+    });
+    const dataset = await parseXlsx(buffer, options);
+    expect(dataset.sheetName).toBe("Dados");
+    expect(dataset.rows).toHaveLength(1);
+  });
+});
+
+describe("parseXlsx - errors", () => {
+  it("reports a missing header with a typed error", async () => {
+    const buffer = await toBuffer((wb) => {
+      wb.addWorksheet("S");
+    });
+    await expect(parseXlsx(buffer, options)).rejects.toMatchObject({ code: "NO_HEADER" });
+  });
+
+  it("reports a header-only file as empty", async () => {
+    const buffer = await toBuffer((wb) => {
+      wb.addWorksheet("S").addRow(["A", "B"]);
+    });
+    await expect(parseXlsx(buffer, options)).rejects.toMatchObject({ code: "EMPTY_FILE" });
+  });
+
+  it("reports corrupted files as INVALID_XLSX", async () => {
+    const garbage = new TextEncoder().encode("isto não é um xlsx").buffer as ArrayBuffer;
+    const error = await parseXlsx(garbage, options).catch((e) => e);
+    expect(error).toBeInstanceOf(SpreadsheetError);
+    expect(error.code).toBe("INVALID_XLSX");
+  });
+});

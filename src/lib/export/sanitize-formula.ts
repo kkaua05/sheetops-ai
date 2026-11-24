@@ -9,8 +9,12 @@
  * export report can disclose exactly what was changed.
  */
 
-/** Characters that trigger formula interpretation in spreadsheet apps. */
-const DANGEROUS_PREFIXES = ["=", "+", "-", "@"] as const;
+/**
+ * Characters that trigger formula interpretation in spreadsheet apps.
+ * Tab and carriage return are on the OWASP list too: Excel strips them and
+ * then evaluates what follows.
+ */
+const DANGEROUS_PREFIXES = ["=", "+", "-", "@", "\t", "\r"] as const;
 
 /** A cell that was protected during export. */
 export interface SanitizedCell {

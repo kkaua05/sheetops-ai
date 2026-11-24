@@ -10,6 +10,7 @@
 
 import * as React from "react";
 import type { Dataset } from "@/types/dataset";
+import { SpreadsheetError } from "@/lib/spreadsheet/errors";
 import {
   LIMITS,
   MAX_FILE_SIZE_BYTES,
@@ -41,27 +42,10 @@ function extensionOf(name: string): string {
 }
 
 function toFileError(error: unknown): FileError {
-  const message = error instanceof Error ? error.message : "Unknown error.";
-  const lower = message.toLowerCase();
-
-  if (lower.includes("too many rows") || lower.includes("max rows")) {
-    return { code: "TOO_MANY_ROWS", message };
+  if (error instanceof SpreadsheetError) {
+    return { code: error.code, message: error.message };
   }
-  if (lower.includes("too many columns") || lower.includes("max columns")) {
-    return { code: "TOO_MANY_COLUMNS", message };
-  }
-  if (lower.includes("header")) {
-    return { code: "NO_HEADER", message };
-  }
-  if (lower.includes("empty")) {
-    return { code: "EMPTY_FILE", message };
-  }
-  if (lower.includes("csv")) {
-    return { code: "INVALID_CSV", message };
-  }
-  if (lower.includes("xlsx") || lower.includes("worksheet")) {
-    return { code: "INVALID_XLSX", message };
-  }
+  const message = error instanceof Error ? error.message : "Erro desconhecido.";
   return { code: "PARSING_ERROR", message };
 }
 
@@ -111,10 +95,10 @@ export function useFileParser() {
       const ext = extensionOf(file.name);
 
       if (ext === ".csv") {
-        const text = await file.text();
+        const csvBuffer = await file.arrayBuffer();
         setStatus("parsing");
-        const { parseCsv } = await import("@/lib/spreadsheet/parse-csv");
-        const dataset = parseCsv(text, {
+        const { parseCsv, decodeCsvBuffer } = await import("@/lib/spreadsheet/parse-csv");
+        const dataset = parseCsv(decodeCsvBuffer(csvBuffer), {
           fileName: file.name,
           fileSizeBytes: file.size,
           hasHeader: true,

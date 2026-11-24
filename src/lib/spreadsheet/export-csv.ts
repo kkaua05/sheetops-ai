@@ -9,6 +9,8 @@ import type { Dataset } from "@/types/dataset";
 import type { ExportResult } from "@/types/results";
 import { sanitizeCell, type SanitizedCell } from "@/lib/export/sanitize-formula";
 
+const UTF8_BOM = "\uFEFF";
+
 export interface CsvExportOptions {
   /** Base name for the exported file (without extension). */
   baseName: string;
@@ -66,7 +68,9 @@ export function exportCsv(
   );
 
   const csv = [headerLine, ...bodyLines].join("\r\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  // The BOM makes Excel open the file as UTF-8; without it accents
+  // ("João", "São Paulo") are shown as mojibake.
+  const blob = new Blob([UTF8_BOM, csv], { type: "text/csv;charset=utf-8;" });
 
   return {
     fileName: `${options.baseName}.csv`,

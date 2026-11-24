@@ -8,6 +8,7 @@
 import Papa from "papaparse";
 import type { Dataset } from "@/types/dataset";
 import { normalizeDataset, type RawRow } from "./normalize-dataset";
+import { SpreadsheetError } from "./errors";
 
 export interface CsvParseOptions {
   fileName: string;
@@ -36,8 +37,9 @@ export function parseCsv(text: string, options: CsvParseOptions): Dataset {
     // failing the whole import.
     const first = result.errors[0];
     if (first && first.type === "Quotes") {
-      throw new Error(
-        `CSV parsing error at row ${first.row ?? "unknown"}: ${first.message}`,
+      throw new SpreadsheetError(
+        "INVALID_CSV",
+        `Erro de aspas no CSV na linha ${(first.row ?? 0) + 2}: ${first.message}`,
       );
     }
   }
@@ -46,7 +48,10 @@ export function parseCsv(text: string, options: CsvParseOptions): Dataset {
   const headers = result.meta.fields ?? [];
 
   if (headers.length === 0) {
-    throw new Error("The CSV file does not contain a header row.");
+    throw new SpreadsheetError(
+      "NO_HEADER",
+      "O arquivo CSV não possui linha de cabeçalho.",
+    );
   }
 
   return normalizeDataset(rawRows, headers, {
@@ -55,6 +60,23 @@ export function parseCsv(text: string, options: CsvParseOptions): Dataset {
     sourceType: "csv",
     hasHeader: options.hasHeader,
   });
+}
+
+/**
+ * Decode raw CSV bytes into text.
+ *
+ * UTF-8 is tried first in strict mode. Brazilian spreadsheets are very often
+ * exported as Windows-1252 (Excel's "CSV" default), which is not valid UTF-8;
+ * reading those bytes as UTF-8 would turn every accent into "�". On a strict
+ * UTF-8 failure the bytes are decoded as Windows-1252 instead. A UTF-8 BOM is
+ * stripped.
+ */
+export function decodeCsvBuffer(buffer: ArrayBuffer): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+  } catch {
+    return new TextDecoder("windows-1252").decode(buffer);
+  }
 }
 
 /**

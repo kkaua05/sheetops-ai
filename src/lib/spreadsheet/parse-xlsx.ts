@@ -8,60 +8,154 @@
 import ExcelJS from "exceljs";
 import type { Dataset } from "@/types/dataset";
 import { normalizeDataset, type RawRow } from "./normalize-dataset";
+import { SpreadsheetError } from "./errors";
 
 export interface XlsxParseOptions {
   fileName: string;
   fileSizeBytes: number;
-  /** Zero-based sheet index to parse (defaults to 0). */
+  /** Zero-based sheet index to parse (defaults to the first non-empty sheet). */
   sheetIndex?: number;
+}
+
+const pad = (value: number, size = 2): string => String(value).padStart(size, "0");
+
+/**
+ * Render an Excel date as `YYYY-MM-DD` (or `YYYY-MM-DD HH:mm:ss` when it has a
+ * time of day). ExcelJS yields dates as UTC instants of the serial value, so
+ * UTC getters give back exactly what the user sees in Excel. A bare date keeps
+ * the normalizers and the profiler working: an ISO timestamp with `T…Z` would
+ * match none of the supported date formats.
+ */
+function formatExcelDate(date: Date): string | null {
+  if (Number.isNaN(date.getTime())) return null;
+  const day = `${pad(date.getUTCFullYear(), 4)}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+  const hours = date.getUTCHours();
+  const minutes = date.getUTCMinutes();
+  const seconds = date.getUTCSeconds();
+  if (hours === 0 && minutes === 0 && seconds === 0) return day;
+  return `${day} ${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+}
+
+/**
+ * Reduce an ExcelJS cell value to a plain primitive.
+ *
+ * ExcelJS returns objects for formulas (`{ formula, result }`), rich text,
+ * hyperlinks and errors. Passing those on would end up as "[object Object]",
+ * so each is unwrapped to the value the user actually sees.
+ */
+function unwrapCellValue(value: unknown): string | number | boolean | null {
+  if (value === null || value === undefined) return null;
+  if (value instanceof Date) return formatExcelDate(value);
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "object") {
+    const cell = value as Record<string, unknown>;
+    // Formula: use the cached result (error results have no usable value).
+    if ("formula" in cell || "sharedFormula" in cell) return unwrapCellValue(cell.result);
+    if (Array.isArray(cell.richText)) {
+      return (cell.richText as Array<{ text?: unknown }>)
+        .map((part) => (typeof part.text === "string" ? part.text : ""))
+        .join("");
+    }
+    // Hyperlink: show the visible text, not the URL object.
+    if ("text" in cell) return unwrapCellValue(cell.text);
+    if ("error" in cell) return null;
+  }
+  return null;
+}
+
+const isBlank = (value: unknown): boolean =>
+  value === null || (typeof value === "string" && value.trim().length === 0);
+
+/** Make header names unique (case-insensitive) so no column overwrites another. */
+function uniqueHeaders(rawHeaders: string[]): string[] {
+  const seen = new Map<string, number>();
+  return rawHeaders.map((header) => {
+    const key = header.toLowerCase();
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    return count === 1 ? header : `${header} (${count})`;
+  });
 }
 
 /**
  * Parse an XLSX ArrayBuffer into a normalized Dataset.
  *
- * Only the first (or requested) worksheet is read. The first non-empty row is
- * treated as the header row.
+ * Only one worksheet is read: the requested one, or else the first visible
+ * sheet that has data. The first non-empty row is the header row; trailing
+ * empty columns (formatting only) are discarded.
  */
 export async function parseXlsx(
   buffer: ArrayBuffer,
   options: XlsxParseOptions,
 ): Promise<Dataset> {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
-
-  const worksheet =
-    workbook.worksheets[options.sheetIndex ?? 0] ?? workbook.worksheets[0];
-
-  if (!worksheet) {
-    throw new Error("The XLSX file does not contain any worksheets.");
+  try {
+    await workbook.xlsx.load(buffer);
+  } catch {
+    throw new SpreadsheetError(
+      "INVALID_XLSX",
+      "Não foi possível ler o arquivo XLSX. Ele pode estar corrompido ou protegido por senha.",
+    );
   }
 
-  const rawRows: RawRow[] = [];
-  let headers: string[] = [];
+  const worksheet =
+    (options.sheetIndex !== undefined ? workbook.worksheets[options.sheetIndex] : undefined) ??
+    workbook.worksheets.find((sheet) => sheet.state !== "hidden" && sheet.actualRowCount > 0) ??
+    workbook.worksheets[0];
 
-  worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+  if (!worksheet) {
+    throw new SpreadsheetError(
+      "EMPTY_FILE",
+      "O arquivo XLSX não contém nenhuma planilha.",
+    );
+  }
+
+  // Pass 1: read every non-empty row into a dense array of primitives.
+  // (`row.values` is a sparse, 1-based array — index it, never `.map()` it.)
+  const grid: Array<Array<string | number | boolean | null>> = [];
+  let lastColumn = 0;
+
+  worksheet.eachRow({ includeEmpty: false }, (row) => {
     const values = row.values as unknown[];
-    // ExcelJS uses 1-based indexing; index 0 is always undefined.
-    const cells = values.slice(1);
-
-    if (rowNumber === 1) {
-      headers = cells.map((cell, index) => {
-        const text = cell === null || cell === undefined ? "" : String(cell);
-        return text.trim().length > 0 ? text.trim() : `Column ${index + 1}`;
-      });
-      return;
+    const cells: Array<string | number | boolean | null> = [];
+    let rowHasValue = false;
+    for (let column = 1; column < values.length; column++) {
+      const cell = unwrapCellValue(values[column]);
+      cells.push(cell);
+      if (!isBlank(cell)) {
+        rowHasValue = true;
+        lastColumn = Math.max(lastColumn, column);
+      }
     }
+    if (rowHasValue) grid.push(cells);
+  });
 
+  if (grid.length === 0) {
+    throw new SpreadsheetError(
+      "NO_HEADER",
+      "O arquivo XLSX não possui linha de cabeçalho.",
+    );
+  }
+
+  // Pass 2: header row + data rows, limited to the columns actually used.
+  const [headerRow, ...dataRows] = grid;
+  const headers = uniqueHeaders(
+    Array.from({ length: lastColumn }, (_, index) => {
+      const cell = headerRow[index];
+      const text = cell === null || cell === undefined ? "" : String(cell).trim();
+      return text.length > 0 ? text : `Coluna ${index + 1}`;
+    }),
+  );
+
+  const rawRows: RawRow[] = dataRows.map((cells) => {
     const raw: RawRow = {};
     headers.forEach((header, index) => {
       raw[header] = cells[index] ?? null;
     });
-    rawRows.push(raw);
+    return raw;
   });
-
-  if (headers.length === 0) {
-    throw new Error("The XLSX file does not contain a header row.");
-  }
 
   return normalizeDataset(rawRows, headers, {
     fileName: options.fileName,
