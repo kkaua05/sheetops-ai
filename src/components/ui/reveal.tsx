@@ -18,13 +18,23 @@ interface RevealProps extends React.HTMLAttributes<HTMLDivElement> {
 
 export function Reveal({ children, delay = 0, style, as = "div", ...props }: RevealProps) {
   const ref = React.useRef<HTMLDivElement>(null);
-  // Progressive enhancement: if IntersectionObserver isn't available, default
-  // to revealed rather than leaving the content permanently hidden.
-  const [revealed, setRevealed] = React.useState(() => typeof IntersectionObserver === "undefined");
+  // The initial state MUST be identical on the server and the client, otherwise
+  // React reports a hydration mismatch on `data-revealed`. Any environment
+  // check (e.g. IntersectionObserver support) therefore happens in the effect.
+  const [revealed, setRevealed] = React.useState(false);
 
   React.useEffect(() => {
     const node = ref.current;
-    if (!node || typeof IntersectionObserver === "undefined") return;
+    if (!node) return;
+
+    // Progressive enhancement: without IntersectionObserver, reveal rather than
+    // leaving the content permanently hidden. Deferred so state is not set
+    // synchronously inside the effect body.
+    if (typeof IntersectionObserver === "undefined") {
+      const frame = requestAnimationFrame(() => setRevealed(true));
+      return () => cancelAnimationFrame(frame);
+    }
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {

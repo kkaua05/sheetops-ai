@@ -4,8 +4,10 @@
  * Workspace state: the single source of truth for the SheetOps client app.
  *
  * Holds imported datasets, the active dataset, the AI operation plan, and an
- * undo history (bounded by LIMITS.MAX_UNDO_HISTORY). All mutations are
- * immutable and produce new state snapshots for undo.
+ * undo history (bounded by LIMITS.MAX_UNDO_HISTORY). State lives in a pure
+ * reducer: snapshot and history change together in one transition, so there
+ * are no side effects inside state updaters (which React may run twice in
+ * StrictMode and which used to push duplicate undo entries).
  */
 
 import * as React from "react";
@@ -19,10 +21,26 @@ export interface WorkspaceSnapshot {
   /** Ordered list of dataset ids (import order). */
   datasetOrder: string[];
   activeDatasetId: string | null;
+  /** AI plan for the active dataset; cleared whenever the active dataset changes. */
   plan: OperationPlan | null;
   /** Result of the last applied plan (for preview/undo). */
   lastResult: ProcessingResult | null;
 }
+
+interface WorkspaceState {
+  snapshot: WorkspaceSnapshot;
+  /** Previous snapshots, oldest first. */
+  history: WorkspaceSnapshot[];
+}
+
+type Action =
+  | { type: "ADD_DATASET"; dataset: Dataset }
+  | { type: "REMOVE_DATASET"; id: string }
+  | { type: "SET_ACTIVE"; id: string | null }
+  | { type: "SET_PLAN"; plan: OperationPlan | null }
+  | { type: "APPLY_RESULT"; result: ProcessingResult }
+  | { type: "UNDO" }
+  | { type: "RESET" };
 
 interface WorkspaceContextValue extends WorkspaceSnapshot {
   addDataset: (dataset: Dataset) => void;
@@ -40,7 +58,7 @@ const WorkspaceContext = React.createContext<WorkspaceContextValue | null>(
   null,
 );
 
-const EMPTY: WorkspaceSnapshot = {
+const EMPTY_SNAPSHOT: WorkspaceSnapshot = {
   datasets: {},
   datasetOrder: [],
   activeDatasetId: null,
@@ -48,117 +66,124 @@ const EMPTY: WorkspaceSnapshot = {
   lastResult: null,
 };
 
-export function WorkspaceProvider({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const [snapshot, setSnapshot] = React.useState<WorkspaceSnapshot>(EMPTY);
-  const [history, setHistory] = React.useState<WorkspaceSnapshot[]>([]);
+const INITIAL_STATE: WorkspaceState = { snapshot: EMPTY_SNAPSHOT, history: [] };
 
-  const commit = React.useCallback(
-    (updater: (prev: WorkspaceSnapshot) => WorkspaceSnapshot) => {
-      setSnapshot((prev) => {
-        const next = updater(prev);
-        setHistory((h) => {
-          const bounded = [...h, prev].slice(-LIMITS.MAX_UNDO_HISTORY);
-          return bounded;
-        });
-        return next;
-      });
-    },
-    [],
-  );
+/** Move to `next`, remembering the current snapshot for undo. */
+function commit(state: WorkspaceState, next: WorkspaceSnapshot): WorkspaceState {
+  return {
+    snapshot: next,
+    history: [...state.history, state.snapshot].slice(-LIMITS.MAX_UNDO_HISTORY),
+  };
+}
 
-  const addDataset = React.useCallback(
-    (dataset: Dataset) => {
-      commit((prev) => ({
+function reducer(state: WorkspaceState, action: Action): WorkspaceState {
+  const prev = state.snapshot;
+
+  switch (action.type) {
+    case "ADD_DATASET": {
+      const { dataset } = action;
+      return commit(state, {
         ...prev,
         datasets: { ...prev.datasets, [dataset.id]: dataset },
         datasetOrder: prev.datasetOrder.includes(dataset.id)
           ? prev.datasetOrder
           : [...prev.datasetOrder, dataset.id],
         activeDatasetId: dataset.id,
-      }));
-    },
-    [commit],
-  );
-
-  const removeDataset = React.useCallback(
-    (id: string) => {
-      commit((prev) => {
-        const datasets = { ...prev.datasets };
-        delete datasets[id];
-        const datasetOrder = prev.datasetOrder.filter((d) => d !== id);
-        return {
-          ...prev,
-          datasets,
-          datasetOrder,
-          activeDatasetId:
-            prev.activeDatasetId === id
-              ? (datasetOrder[0] ?? null)
-              : prev.activeDatasetId,
-        };
+        plan: null,
       });
-    },
-    [commit],
-  );
+    }
 
-  const setActiveDataset = React.useCallback(
-    (id: string | null) => {
-      setSnapshot((prev) => ({ ...prev, activeDatasetId: id }));
-    },
+    case "REMOVE_DATASET": {
+      if (!prev.datasets[action.id]) return state;
+      const datasets = { ...prev.datasets };
+      delete datasets[action.id];
+      const datasetOrder = prev.datasetOrder.filter((id) => id !== action.id);
+      const wasActive = prev.activeDatasetId === action.id;
+      return commit(state, {
+        ...prev,
+        datasets,
+        datasetOrder,
+        activeDatasetId: wasActive ? (datasetOrder[0] ?? null) : prev.activeDatasetId,
+        plan: wasActive ? null : prev.plan,
+        lastResult: prev.lastResult?.dataset.id === action.id ? null : prev.lastResult,
+      });
+    }
+
+    case "SET_ACTIVE": {
+      if (action.id === prev.activeDatasetId) return state;
+      // Selection is navigation, not an edit: it is not undoable. A plan is
+      // tied to the dataset it was generated for, so it is dropped.
+      return { ...state, snapshot: { ...prev, activeDatasetId: action.id, plan: null } };
+    }
+
+    case "SET_PLAN":
+      return { ...state, snapshot: { ...prev, plan: action.plan } };
+
+    case "APPLY_RESULT":
+      return commit(state, {
+        ...prev,
+        datasets: { ...prev.datasets, [action.result.dataset.id]: action.result.dataset },
+        activeDatasetId: action.result.dataset.id,
+        // The plan has been consumed; keeping it would invite applying it twice.
+        plan: null,
+        lastResult: action.result,
+      });
+
+    case "UNDO": {
+      const previous = state.history[state.history.length - 1];
+      if (!previous) return state;
+      return { snapshot: previous, history: state.history.slice(0, -1) };
+    }
+
+    case "RESET":
+      return INITIAL_STATE;
+  }
+}
+
+export function WorkspaceProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const [state, dispatch] = React.useReducer(reducer, INITIAL_STATE);
+
+  const addDataset = React.useCallback(
+    (dataset: Dataset) => dispatch({ type: "ADD_DATASET", dataset }),
     [],
   );
-
-  const setPlan = React.useCallback((plan: OperationPlan | null) => {
-    setSnapshot((prev) => ({ ...prev, plan }));
-  }, []);
-
-  const applyResult = React.useCallback(
-    (result: ProcessingResult) => {
-      commit((prev) => ({
-        ...prev,
-        datasets: {
-          ...prev.datasets,
-          [result.dataset.id]: result.dataset,
-        },
-        activeDatasetId: result.dataset.id,
-        lastResult: result,
-      }));
-    },
-    [commit],
+  const removeDataset = React.useCallback(
+    (id: string) => dispatch({ type: "REMOVE_DATASET", id }),
+    [],
   );
-
-  const undo = React.useCallback(() => {
-    setHistory((h) => {
-      if (h.length === 0) return h;
-      const previous = h[h.length - 1];
-      setSnapshot(previous);
-      return h.slice(0, -1);
-    });
-  }, []);
-
-  const reset = React.useCallback(() => {
-    setSnapshot(EMPTY);
-    setHistory([]);
-  }, []);
+  const setActiveDataset = React.useCallback(
+    (id: string | null) => dispatch({ type: "SET_ACTIVE", id }),
+    [],
+  );
+  const setPlan = React.useCallback(
+    (plan: OperationPlan | null) => dispatch({ type: "SET_PLAN", plan }),
+    [],
+  );
+  const applyResult = React.useCallback(
+    (result: ProcessingResult) => dispatch({ type: "APPLY_RESULT", result }),
+    [],
+  );
+  const undo = React.useCallback(() => dispatch({ type: "UNDO" }), []);
+  const reset = React.useCallback(() => dispatch({ type: "RESET" }), []);
 
   const value = React.useMemo<WorkspaceContextValue>(
     () => ({
-      ...snapshot,
+      ...state.snapshot,
       addDataset,
       removeDataset,
       setActiveDataset,
       setPlan,
       applyResult,
       undo,
-      canUndo: history.length > 0,
+      canUndo: state.history.length > 0,
       reset,
     }),
     [
-      snapshot,
-      history,
+      state,
       addDataset,
       removeDataset,
       setActiveDataset,

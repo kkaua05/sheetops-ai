@@ -74,7 +74,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           return (
             <div
               key={item.id}
-              role="status"
+              role={item.variant === "error" ? "alert" : "status"}
               className={cn(
                 "animate-fade-up pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border bg-card p-4 shadow-[0_16px_40px_rgba(0,0,0,0.18)]",
                 VARIANT_STYLES[item.variant],
