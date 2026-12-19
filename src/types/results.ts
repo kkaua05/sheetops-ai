@@ -69,12 +69,20 @@ export interface ReconciliationResult {
   onlyInB: number;
   withinTolerance: number;
   outsideTolerance: number;
+  /**
+   * Keys that appear more than once in a file AND exist in both: the pairing
+   * is ambiguous, so they are neither matched nor counted as missing. One per key.
+   */
+  ambiguous: number;
   /** Total difference in cents across all matched rows. */
   totalDifferenceCents: number;
   /** Detailed row-level reconciliation (bounded). */
   rows: Array<{
     key: string;
-    status: "matched" | "only_in_a" | "only_in_b" | "difference";
+    status: "matched" | "only_in_a" | "only_in_b" | "difference" | "ambiguous";
+    /** For "ambiguous": how many rows share the key in each file. */
+    countA?: number;
+    countB?: number;
     valueA?: number;
     valueB?: number;
     differenceCents?: number;

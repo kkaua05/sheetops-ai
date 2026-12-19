@@ -67,3 +67,46 @@ describe("reconcileDatasets", () => {
     expect(result.outsideTolerance).toBe(0);
   });
 });
+describe("reconcileDatasets - repeated keys", () => {
+  const options = { keyColumns: ["c_id"], valueColumnA: "c_value", valueColumnB: "c_value", toleranceCents: 0 };
+
+  it("reports a key repeated on either side as ambiguous, once per key, not as missing", () => {
+    const a = makeDataset(columns, [
+      { c_id: "1", c_value: "10,00" },
+      { c_id: "1", c_value: "20,00" },
+      { c_id: "2", c_value: "5,00" },
+    ]);
+    const b = makeDataset(columns, [
+      { c_id: "1", c_value: "30,00" },
+      { c_id: "2", c_value: "5,00" },
+    ]);
+
+    const result = reconcileDatasets(a, b, options);
+
+    expect(result.ambiguous).toBe(1);
+    // The rows exist in BOTH files: they must not inflate the "only in" counters.
+    expect(result.onlyInA).toBe(0);
+    expect(result.onlyInB).toBe(0);
+    expect(result.matched).toBe(1); // id 2
+    expect(result.rows.find((row) => row.status === "ambiguous")).toEqual({
+      key: "1",
+      status: "ambiguous",
+      countA: 2,
+      countB: 1,
+    });
+  });
+
+  it("still reports repeated keys that exist in only one file as missing from the other", () => {
+    const a = makeDataset(columns, [
+      { c_id: "9", c_value: "1,00" },
+      { c_id: "9", c_value: "2,00" },
+    ]);
+    const b = makeDataset(columns, [{ c_id: "1", c_value: "1,00" }]);
+
+    const result = reconcileDatasets(a, b, options);
+
+    expect(result.ambiguous).toBe(0);
+    expect(result.onlyInA).toBe(2);
+    expect(result.onlyInB).toBe(1);
+  });
+});

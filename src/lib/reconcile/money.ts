@@ -71,6 +71,18 @@ function toPlainDecimal(text: string): string | null {
 }
 
 /**
+ * Cents of a well-formed plain decimal ("123.45"), rounding half up on the
+ * third decimal digit with string arithmetic (no float involved).
+ */
+function centsFromPlain(plain: string, negative: boolean): number | null {
+  const [whole, fraction = ""] = plain.split(".");
+  let cents = Number.parseInt(whole, 10) * 100 + Number.parseInt((fraction + "00").slice(0, 2), 10);
+  if (fraction.length > 2 && fraction.charCodeAt(2) >= 53) cents += 1;
+  if (!Number.isSafeInteger(cents)) return null;
+  return negative ? -cents : cents;
+}
+
+/**
  * Convert a monetary value to integer cents.
  *
  * Accepts numbers or numeric strings in pt-BR or international notation
@@ -82,11 +94,18 @@ function toPlainDecimal(text: string): string | null {
 export function toCents(value: string | number | boolean | null | undefined): number | null {
   if (value === null || value === undefined || typeof value === "boolean") return null;
 
-  // A JS number is already a precise decimal amount (e.g. 10.5 = 10,50).
-  // Round to the nearest cent to avoid floating-point drift.
+  // A JS number is the decimal the user typed (1.005 means 1,005) and its
+  // shortest round-trip text is exactly that. Reading the TEXT instead of
+  // multiplying by 100 avoids float error: 1.005 * 100 is 100.49999999999999.
   if (typeof value === "number") {
     if (!Number.isFinite(value)) return null;
-    return Math.round(value * 100);
+    const text = String(Math.abs(value));
+    // Exponent notation (1e21, 1e-7) is beyond cent precision: fall back to math.
+    if (/e/i.test(text)) {
+      const cents = Math.round(value * 100);
+      return Number.isSafeInteger(cents) ? cents : null;
+    }
+    return centsFromPlain(text, value < 0);
   }
 
   let text = value.replace(CURRENCY_SYMBOLS, "").replace(/[\s ]/g, "");
@@ -108,13 +127,7 @@ export function toCents(value: string | number | boolean | null | undefined): nu
   const plain = toPlainDecimal(text);
   if (plain === null) return null;
 
-  const [whole, fraction = ""] = plain.split(".");
-  let cents = Number.parseInt(whole, 10) * 100 + Number.parseInt((fraction + "00").slice(0, 2), 10);
-  // Round half up on the third decimal digit.
-  if (fraction.length > 2 && fraction.charCodeAt(2) >= 53) cents += 1;
-
-  if (!Number.isSafeInteger(cents)) return null;
-  return negative ? -cents : cents;
+  return centsFromPlain(plain, negative);
 }
 
 /**

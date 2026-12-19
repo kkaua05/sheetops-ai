@@ -80,6 +80,89 @@ test.describe("Workspace", () => {
     await expect(page.getByRole("heading", { name: "contatos.csv" })).toBeVisible();
   });
 
+  test("parses files in a Web Worker, not on the main thread", async ({ page }) => {
+    // Spy on Worker so a silent fallback to the main thread cannot hide a
+    // broken worker bundle (the app falls back on purpose, which would pass).
+    await page.addInitScript(() => {
+      const NativeWorker = window.Worker;
+      const log: { created: number; replied: number; failed: number } = {
+        created: 0,
+        replied: 0,
+        failed: 0,
+      };
+      (window as unknown as { __workerLog: typeof log }).__workerLog = log;
+      window.Worker = class extends NativeWorker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          log.created++;
+          this.addEventListener("message", () => log.replied++);
+          this.addEventListener("error", () => log.failed++);
+        }
+      };
+    });
+    await page.goto("/workspace");
+
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "no-worker.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("nome,email\nAna,ana@example.com\n"),
+    });
+    await expect(page.getByRole("heading", { name: "no-worker.csv" })).toBeVisible();
+
+    const log = await page.evaluate(
+      () => (window as unknown as { __workerLog: Record<string, number> }).__workerLog,
+    );
+    expect(log).toEqual({ created: 1, replied: 1, failed: 0 });
+  });
+
+  test("imports an XLSX through the worker, with dates and a typed error", async ({ page }) => {
+    await page.addInitScript(() => {
+      const NativeWorker = window.Worker;
+      const log = { created: 0, replied: 0, failed: 0 };
+      (window as unknown as { __workerLog: typeof log }).__workerLog = log;
+      window.Worker = class extends NativeWorker {
+        constructor(url: string | URL, options?: WorkerOptions) {
+          super(url, options);
+          log.created++;
+          this.addEventListener("message", () => log.replied++);
+          this.addEventListener("error", () => log.failed++);
+        }
+      };
+    });
+    await page.goto("/workspace");
+
+    const { default: ExcelJS } = await import("exceljs");
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Clientes");
+    sheet.addRow(["nome", "cadastro"]);
+    sheet.addRow(["Ana", new Date(Date.UTC(2024, 11, 31, 14, 30, 0))]);
+    const xlsx = Buffer.from(await workbook.xlsx.writeBuffer());
+
+    const input = page.locator('input[type="file"]');
+    await input.setInputFiles({
+      name: "clientes.xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer: xlsx,
+    });
+    await expect(page.getByRole("heading", { name: "clientes.xlsx" })).toBeVisible();
+    await expect(page.getByText("2024-12-31 14:30:00").first()).toBeVisible();
+
+    // A corrupt file must surface the pt-BR message produced inside the worker.
+    await input.setInputFiles({
+      name: "quebrado.xlsx",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer: Buffer.from("isto não é um zip"),
+    });
+    await expect(
+      page.getByRole("alert").filter({ hasText: "O arquivo não é um XLSX válido" }),
+    ).toBeVisible();
+
+    const log = await page.evaluate(
+      () => (window as unknown as { __workerLog: Record<string, number> }).__workerLog,
+    );
+    expect(log).toEqual({ created: 2, replied: 2, failed: 0 });
+  });
+
   test("enables merge, compare, and reconcile after importing two CSV files", async ({ page }) => {
     await page.goto("/workspace");
 

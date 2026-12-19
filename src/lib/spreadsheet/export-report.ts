@@ -12,6 +12,7 @@
 
 import ExcelJS from "exceljs";
 import type { Dataset } from "@/types/dataset";
+import { reconcileStatusLabel } from "@/lib/reconcile/status-label";
 import type {
   ComparisonResult,
   ExportResult,
@@ -150,13 +151,6 @@ export interface ReconciliationReportInput {
   baseName: string;
 }
 
-const RECONCILE_STATUS: Record<ReconciliationResult["rows"][number]["status"], string> = {
-  matched: "Conciliado",
-  only_in_a: "Somente em A",
-  only_in_b: "Somente em B",
-  difference: "Diferença",
-};
-
 const reais = (cents: number | undefined): number | null => (cents === undefined ? null : cents / 100);
 
 export async function exportReconciliationReport(input: ReconciliationReportInput): Promise<ExportResult> {
@@ -164,7 +158,7 @@ export async function exportReconciliationReport(input: ReconciliationReportInpu
   const workbook = new ExcelJS.Workbook();
 
   const unmatched = result.rows.filter((row) => row.status !== "matched");
-  const expected = result.outsideTolerance + result.onlyInA + result.onlyInB;
+  const expected = result.outsideTolerance + result.onlyInA + result.onlyInB + result.ambiguous;
   const note = truncationNote(unmatched.length, expected);
 
   const summary: Array<[string, Cell]> = [
@@ -179,6 +173,7 @@ export async function exportReconciliationReport(input: ReconciliationReportInpu
     ["Fora da tolerância", result.outsideTolerance],
     ["Somente no arquivo A", result.onlyInA],
     ["Somente no arquivo B", result.onlyInB],
+    ["Chaves repetidas (ambíguas)", result.ambiguous],
     ["Diferença total absoluta (R$)", result.totalDifferenceCents / 100],
   ];
   if (note) summary.push(["Aviso", note]);
@@ -196,7 +191,7 @@ export async function exportReconciliationReport(input: ReconciliationReportInpu
       ["Chave", "Situação", "Valor em A (R$)", "Valor em B (R$)", "Diferença A − B (R$)"],
       unmatched.map((row) => [
         displayKey(row.key),
-        RECONCILE_STATUS[row.status],
+        reconcileStatusLabel(row),
         reais(row.valueA),
         reais(row.valueB),
         reais(row.differenceCents),

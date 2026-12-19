@@ -14,6 +14,23 @@ describe("toCents", () => {
     expect(toCents(10.5)).toBe(1050);
   });
 
+  it("rounds numbers half up on the decimal the user typed, free of float error", () => {
+    // 1.005 * 100 === 100.49999999999999, which used to give 100.
+    expect(toCents(1.005)).toBe(101);
+    expect(toCents(0.285)).toBe(29);
+    expect(toCents(2.675)).toBe(268);
+    expect(toCents(0.1 + 0.2)).toBe(30);
+    expect(toCents(-1.005)).toBe(-101);
+    expect(toCents(19.9)).toBe(1990);
+  });
+
+  it("handles numbers JS writes in exponent notation", () => {
+    expect(toCents(1e-7)).toBe(0);
+    expect(toCents(1e21)).toBeNull();
+    expect(toCents(Number.NaN)).toBeNull();
+    expect(toCents(Number.POSITIVE_INFINITY)).toBeNull();
+  });
+
   it("handles negative values", () => {
     expect(toCents("-12,34")).toBe(-1234);
   });

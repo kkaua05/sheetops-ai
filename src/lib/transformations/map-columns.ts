@@ -8,6 +8,7 @@
 import type { Dataset } from "@/types/dataset";
 import type { MapColumnsOperation } from "@/types/operations";
 import type { CellChange } from "@/types/results";
+import { assertRenamedColumnsAreUnique } from "./unique-names";
 
 /**
  * Apply column mapping to a dataset.
@@ -25,5 +26,6 @@ export function applyMapColumns(
     return target !== undefined ? { ...col, name: target } : col;
   });
 
+  assertRenamedColumnsAreUnique(columns, new Set(mapping.keys()));
   return { dataset: { ...dataset, columns }, changes: [] };
 }

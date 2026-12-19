@@ -43,8 +43,10 @@ const OPERATION_LABELS: Record<Operation["type"], string> = {
   NORMALIZE_DATE: "Normalizar data",
   NORMALIZE_DOCUMENT: "Normalizar documento",
   VALIDATE_EMAIL: "Validar e-mail",
-  VALIDATE_CPF: "Validar CPF",
-  VALIDATE_CNPJ: "Validar CNPJ",
+  // These only format documents that are already valid; they never flag or clear
+  // invalid ones, so the label must not promise validation.
+  VALIDATE_CPF: "Formatar CPF (válidos)",
+  VALIDATE_CNPJ: "Formatar CNPJ (válidos)",
   REMOVE_DUPLICATES: "Remover duplicatas",
   DROP_FULLY_EMPTY_ROWS: "Remover linhas vazias",
   RENAME_COLUMN: "Renomear coluna",

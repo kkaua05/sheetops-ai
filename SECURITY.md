@@ -39,4 +39,4 @@ Cabeçalhos em todas as respostas: `X-Content-Type-Options`, `X-Frame-Options`, 
 - **`style-src 'unsafe-inline'`**: o React renderiza atributos `style=""` (barras de progresso, atrasos de animação) que um nonce não cobre. Estilo inline não executa código.
 - **Avisos moderados do `npm audit`** em `archiver` → `glob` (dependências do ExcelJS). São código de Node que o ExcelJS não usa no navegador (o bundle do navegador do ExcelJS não os inclui) e o ExcelJS está fora do bundle do servidor (`serverExternalPackages`). Sem correção compatível disponível.
 - **Limites em memória** (ver item 4 do checklist).
-- Planilhas muito grandes são processadas na thread principal do navegador; os limites (15 MB, 50 mil linhas, 100 colunas, 250 MB descompactados) existem para manter isso viável.
+- A leitura de planilhas roda num Web Worker (a interface não congela), mas as operações de limpeza, comparação e ordenação ainda usam a thread principal; os limites (15 MB, 50 mil linhas, 100 colunas, 250 MB descompactados) existem para manter isso viável.

@@ -3,8 +3,8 @@
 /**
  * Client-side file parsing hook.
  *
- * Parses XLSX/CSV files entirely in the browser (ExcelJS/PapaParse are
- * dynamically imported so they never reach the server bundle). Enforces the
+ * Parses XLSX/CSV files entirely in the browser, in a Web Worker (ExcelJS/PapaParse
+ * are dynamically imported so they never reach the server bundle). Enforces the
  * configured limits and maps failures to user-facing error codes.
  */
 
@@ -92,31 +92,25 @@ export function useFileParser() {
     setStatus("reading");
 
     try {
-      const ext = extensionOf(file.name);
-
-      if (ext === ".csv") {
-        const csvBuffer = await file.arrayBuffer();
-        setStatus("parsing");
-        const { parseCsv, decodeCsvBuffer } = await import("@/lib/spreadsheet/parse-csv");
-        const dataset = parseCsv(decodeCsvBuffer(csvBuffer), {
-          fileName: file.name,
-          fileSizeBytes: file.size,
-          hasHeader: true,
-        });
-        setStatus("done");
-        return dataset;
-      }
-
-      // .xlsx
+      const kind = extensionOf(file.name) === ".csv" ? "csv" : "xlsx";
       const buffer = await file.arrayBuffer();
       setStatus("parsing");
-      const { parseXlsx } = await import("@/lib/spreadsheet/parse-xlsx");
-      const dataset = await parseXlsx(buffer, {
+      // Parsing runs in a Web Worker (main-thread fallback inside), so a big
+      // file does not freeze the page.
+      const { parseInWorker } = await import("@/lib/spreadsheet/parse-in-worker");
+      const response = await parseInWorker({
+        buffer,
         fileName: file.name,
         fileSizeBytes: file.size,
+        kind,
       });
+      if (!response.ok) {
+        setError(response.error);
+        setStatus("error");
+        return null;
+      }
       setStatus("done");
-      return dataset;
+      return response.dataset;
     } catch (err) {
       const fileError = toFileError(err);
       setError(fileError);

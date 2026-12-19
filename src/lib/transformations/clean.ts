@@ -26,7 +26,8 @@ import { isEmptyValue, cellToKey, toText } from "@/lib/utils";
 import { normalizeCpf } from "@/lib/validation/cpf";
 import { normalizeCnpj } from "@/lib/validation/cnpj";
 import { isValidEmail } from "@/lib/validation/email";
-import { parseDate } from "@/lib/validation/dates";
+import { parseDate, splitTime } from "@/lib/validation/dates";
+import { assertRenamedColumnsAreUnique } from "./unique-names";
 import { restoreNumericDocument } from "@/lib/validation/document";
 
 /** Build a new dataset with the same identity but new rows/columns. */
@@ -263,6 +264,7 @@ function applyRenameColumn(dataset: Dataset, op: RenameColumnOperation) {
   const columns = dataset.columns.map((col) =>
     col.id === op.columnId ? { ...col, name: op.to } : col,
   );
+  assertRenamedColumnsAreUnique(columns, new Set([op.columnId]));
   return { dataset: withColumns(dataset, columns), changes: [] };
 }
 
@@ -298,7 +300,13 @@ function sortKeyOf(value: CellValue): SortKey {
   const text = cellToKey(value).trim();
   if (PLAIN_NUMBER.test(text)) return { rank: 1, value: Number(text.replace(",", ".")) };
   const date = parseDate(text, "DD/MM/YYYY") ?? parseDate(text, "YYYY-MM-DD");
-  if (date) return { rank: 1, value: date.year * 10_000 + date.month * 100 + date.day };
+  if (date) {
+    // Day first, then time of day (seconds since midnight, always < 100000).
+    const { time } = splitTime(text);
+    const [hours = 0, minutes = 0, seconds = 0] = (time ?? "").split(":").map(Number);
+    const day = date.year * 10_000 + date.month * 100 + date.day;
+    return { rank: 1, value: day * 100_000 + hours * 3600 + minutes * 60 + seconds };
+  }
   return { rank: 2, text };
 }
 

@@ -23,6 +23,7 @@ import { compareDatasets } from "@/lib/compare/compare-datasets";
 import { mergeDatasets } from "@/lib/merge/merge-datasets";
 import { reconcileDatasets } from "@/lib/reconcile/reconcile-datasets";
 import { formatCents, toCents } from "@/lib/reconcile/money";
+import { reconcileStatusLabel } from "@/lib/reconcile/status-label";
 import { formatNumber } from "@/lib/utils";
 import { LIMITS } from "@/config/limits";
 import { triggerDownload } from "@/lib/spreadsheet/download";
@@ -494,13 +495,6 @@ function CompareTool({ a, b, commonColumns }: { a: Dataset; b: Dataset; commonCo
   );
 }
 
-const RECONCILE_STATUS: Record<ReconciliationResult["rows"][number]["status"], string> = {
-  matched: "Conciliado",
-  only_in_a: "Somente em A",
-  only_in_b: "Somente em B",
-  difference: "Diferença",
-};
-
 const formatMoney = (cents: number | undefined): string =>
   cents === undefined ? "—" : `R$ ${formatCents(cents)}`;
 
@@ -574,7 +568,7 @@ function ReconcileTool({ a, b, commonColumns }: { a: Dataset; b: Dataset; common
 
   const result = outcome?.result;
   const unmatched = result ? result.rows.filter((row) => row.status !== "matched") : [];
-  const totalUnmatched = result ? result.outsideTolerance + result.onlyInA + result.onlyInB : 0;
+  const totalUnmatched = result ? result.outsideTolerance + result.onlyInA + result.onlyInB + result.ambiguous : 0;
 
   return (
     <Card>
@@ -621,6 +615,9 @@ function ReconcileTool({ a, b, commonColumns }: { a: Dataset; b: Dataset; common
               <Metric label="Conciliados" value={formatNumber(result.matched)} tone="text-emerald-600" />
               <Metric label="Fora da tolerância" value={formatNumber(result.outsideTolerance)} tone="text-amber-600" />
               <Metric label="Somente em um arquivo" value={formatNumber(result.onlyInA + result.onlyInB)} />
+              {result.ambiguous > 0 && (
+                <Metric label="Chaves repetidas (ambíguas)" value={formatNumber(result.ambiguous)} tone="text-amber-600" />
+              )}
               <Metric label="Diferença total" value={formatMoney(result.totalDifferenceCents)} />
             </div>
             <ResultTable
@@ -630,7 +627,7 @@ function ReconcileTool({ a, b, commonColumns }: { a: Dataset; b: Dataset; common
               rows={unmatched.slice(0, VISIBLE_ROWS).map((row) => [
                 displayKey(row.key),
                 <Badge key="status" variant="outline">
-                  {RECONCILE_STATUS[row.status]}
+                  {reconcileStatusLabel(row)}
                 </Badge>,
                 formatMoney(row.valueA),
                 formatMoney(row.valueB),

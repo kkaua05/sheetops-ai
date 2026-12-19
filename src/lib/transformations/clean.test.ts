@@ -147,6 +147,22 @@ describe("applyClean - RENAME_COLUMN", () => {
     });
     expect(result.columns.find((c) => c.id === "c_name")?.name).toBe("Nome Completo");
   });
+
+  it("refuses a name another column already has (lookups by name would become ambiguous)", () => {
+    const dataset = makeDataset(columns, []);
+    expect(() =>
+      applyClean(dataset, { type: "RENAME_COLUMN", columnId: "c_name", from: "Nome", to: " email " }),
+    ).toThrow(/Já existe uma coluna chamada/);
+  });
+
+  it("refuses a blank name but allows changing only the capitalization of its own name", () => {
+    const dataset = makeDataset(columns, []);
+    expect(() =>
+      applyClean(dataset, { type: "RENAME_COLUMN", columnId: "c_name", from: "Nome", to: "   " }),
+    ).toThrow(/não pode ser vazio/);
+    const { dataset: result } = applyClean(dataset, { type: "RENAME_COLUMN", columnId: "c_name", from: "Nome", to: "NOME" });
+    expect(result.columns.find((c) => c.id === "c_name")?.name).toBe("NOME");
+  });
 });
 
 describe("applyClean - DROP_FULLY_EMPTY_ROWS", () => {
@@ -234,6 +250,14 @@ describe("applyClean - SORT_ROWS by value", () => {
 
   it("orders dates chronologically, not alphabetically", () => {
     expect(sortBy(["01/02/2024", "31/01/2024", "15/12/2023"])).toEqual(["15/12/2023", "31/01/2024", "01/02/2024"]);
+  });
+
+  it("orders date-times by day and then by time of day", () => {
+    expect(sortBy(["2024-01-02 09:00:00", "2024-01-01 23:59:59", "2024-01-02 08:30:00"])).toEqual([
+      "2024-01-01 23:59:59",
+      "2024-01-02 08:30:00",
+      "2024-01-02 09:00:00",
+    ]);
   });
 
   it("puts empty cells first when ascending and last when descending", () => {

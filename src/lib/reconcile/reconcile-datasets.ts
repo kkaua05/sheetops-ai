@@ -76,6 +76,7 @@ export function reconcileDatasets(
   let onlyInB = 0;
   let withinTolerance = 0;
   let outsideTolerance = 0;
+  let ambiguous = 0;
   let totalDifferenceCents = 0;
   const rows: ReconciliationResult["rows"] = [];
   // Counters stay exact; only the detail list is capped to bound memory.
@@ -104,16 +105,13 @@ export function reconcileDatasets(
       continue;
     }
 
-    // Duplicate keys on both sides are ambiguous.
+    // The key exists in both files but is repeated in at least one: there is no
+    // way to know which row pairs with which. Reporting those rows as "only in A"
+    // or "only in B" would be false (they exist on both sides), so the key gets
+    // its own status and counter, once per key.
     if (rowsA.length > 1 || rowsB.length > 1) {
-      for (const row of rowsA) {
-        record({ key, status: "only_in_a", valueA: extractCents(datasetA, row, valueColumnA) ?? undefined });
-      }
-      for (const row of rowsB) {
-        record({ key, status: "only_in_b", valueB: extractCents(datasetB, row, valueColumnB) ?? undefined });
-      }
-      onlyInA += rowsA.length;
-      onlyInB += rowsB.length;
+      ambiguous += 1;
+      record({ key, status: "ambiguous", countA: rowsA.length, countB: rowsB.length });
       continue;
     }
 
@@ -168,6 +166,7 @@ export function reconcileDatasets(
     onlyInB,
     withinTolerance,
     outsideTolerance,
+    ambiguous,
     totalDifferenceCents,
     rows,
   };
