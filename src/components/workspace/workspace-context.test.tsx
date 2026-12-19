@@ -42,6 +42,44 @@ describe("WorkspaceProvider", () => {
     expect(result.current.canUndo).toBe(false);
   });
 
+  it("redoes what was undone, once per step, and drops the redo branch on a new edit", () => {
+    const { result } = renderHook(() => useWorkspace(), { wrapper });
+    const original = dataset("a");
+    const changed = { ...original, rows: [{ c: "2" }] };
+
+    act(() => result.current.addDataset(original));
+    act(() => result.current.applyResult(resultFor(changed)));
+    expect(result.current.canRedo).toBe(false);
+
+    act(() => result.current.undo());
+    expect(result.current.datasets.a.rows[0].c).toBe("1");
+    expect(result.current.canRedo).toBe(true);
+
+    act(() => result.current.redo());
+    expect(result.current.datasets.a.rows[0].c).toBe("2");
+    expect(result.current.canRedo).toBe(false);
+    expect(result.current.canUndo).toBe(true);
+
+    act(() => result.current.undo());
+    act(() => result.current.addDataset(dataset("b")));
+    expect(result.current.canRedo).toBe(false);
+  });
+
+  it("keeps the redo stack bounded", () => {
+    const { result } = renderHook(() => useWorkspace(), { wrapper });
+    for (let i = 0; i < LIMITS.MAX_UNDO_HISTORY + 5; i++) {
+      act(() => result.current.addDataset(dataset("d" + i)));
+    }
+    for (let i = 0; i < LIMITS.MAX_UNDO_HISTORY + 5; i++) act(() => result.current.undo());
+    let redone = 0;
+    while (result.current.canRedo) {
+      act(() => result.current.redo());
+      redone++;
+      if (redone > LIMITS.MAX_UNDO_HISTORY + 5) break;
+    }
+    expect(redone).toBeLessThanOrEqual(LIMITS.MAX_UNDO_HISTORY);
+  });
+
   it("undoes a transformation and restores the previous dataset", () => {
     const { result } = renderHook(() => useWorkspace(), { wrapper });
     const original = dataset("a");

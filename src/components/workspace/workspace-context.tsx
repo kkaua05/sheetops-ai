@@ -31,6 +31,8 @@ interface WorkspaceState {
   snapshot: WorkspaceSnapshot;
   /** Previous snapshots, oldest first. */
   history: WorkspaceSnapshot[];
+  /** Undone snapshots, most recently undone last; dropped on any new edit. */
+  future: WorkspaceSnapshot[];
 }
 
 type Action =
@@ -40,6 +42,7 @@ type Action =
   | { type: "SET_PLAN"; plan: OperationPlan | null }
   | { type: "APPLY_RESULT"; result: ProcessingResult }
   | { type: "UNDO" }
+  | { type: "REDO" }
   | { type: "RESET" };
 
 interface WorkspaceContextValue extends WorkspaceSnapshot {
@@ -51,6 +54,8 @@ interface WorkspaceContextValue extends WorkspaceSnapshot {
   applyResult: (result: ProcessingResult) => void;
   undo: () => void;
   canUndo: boolean;
+  redo: () => void;
+  canRedo: boolean;
   reset: () => void;
 }
 
@@ -66,13 +71,15 @@ const EMPTY_SNAPSHOT: WorkspaceSnapshot = {
   lastResult: null,
 };
 
-const INITIAL_STATE: WorkspaceState = { snapshot: EMPTY_SNAPSHOT, history: [] };
+const INITIAL_STATE: WorkspaceState = { snapshot: EMPTY_SNAPSHOT, history: [], future: [] };
 
 /** Move to `next`, remembering the current snapshot for undo. */
 function commit(state: WorkspaceState, next: WorkspaceSnapshot): WorkspaceState {
   return {
     snapshot: next,
     history: [...state.history, state.snapshot].slice(-LIMITS.MAX_UNDO_HISTORY),
+    // A new edit makes the undone branch unreachable.
+    future: [],
   };
 }
 
@@ -132,7 +139,21 @@ function reducer(state: WorkspaceState, action: Action): WorkspaceState {
     case "UNDO": {
       const previous = state.history[state.history.length - 1];
       if (!previous) return state;
-      return { snapshot: previous, history: state.history.slice(0, -1) };
+      return {
+        snapshot: previous,
+        history: state.history.slice(0, -1),
+        future: [...state.future, prev].slice(-LIMITS.MAX_UNDO_HISTORY),
+      };
+    }
+
+    case "REDO": {
+      const next = state.future[state.future.length - 1];
+      if (!next) return state;
+      return {
+        snapshot: next,
+        history: [...state.history, prev].slice(-LIMITS.MAX_UNDO_HISTORY),
+        future: state.future.slice(0, -1),
+      };
     }
 
     case "RESET":
@@ -168,6 +189,7 @@ export function WorkspaceProvider({
     [],
   );
   const undo = React.useCallback(() => dispatch({ type: "UNDO" }), []);
+  const redo = React.useCallback(() => dispatch({ type: "REDO" }), []);
   const reset = React.useCallback(() => dispatch({ type: "RESET" }), []);
 
   const value = React.useMemo<WorkspaceContextValue>(
@@ -180,6 +202,8 @@ export function WorkspaceProvider({
       applyResult,
       undo,
       canUndo: state.history.length > 0,
+      redo,
+      canRedo: state.future.length > 0,
       reset,
     }),
     [
@@ -190,6 +214,7 @@ export function WorkspaceProvider({
       setPlan,
       applyResult,
       undo,
+      redo,
       reset,
     ],
   );

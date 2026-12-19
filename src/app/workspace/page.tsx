@@ -14,8 +14,9 @@ import { WorkspaceProvider, useWorkspace } from "@/components/workspace/workspac
 import {
   ArrowLeft,
   BarChart3,
-  CircleHelp,
+  Command as CommandIcon,
   FileSpreadsheet,
+  FileText,
   FileWarning,
   Files,
   GaugeCircle,
@@ -23,14 +24,24 @@ import {
   Layers,
   LockKeyhole,
   Moon,
+  Redo2,
   Rows3,
   ShieldCheck,
+  Sparkles,
   Sun,
   Table2,
+  Undo2,
+  Upload,
   Wand2,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { FileUpload, type FileUploadHandle } from "@/components/workspace/file-upload";
+import { FileUpload } from "@/components/workspace/file-upload";
+import { ImportProvider, useImport } from "@/components/workspace/import-context";
+import { FilesBar } from "@/components/workspace/files-bar";
+import { CommandPalette, type Command } from "@/components/workspace/command-palette";
+import { NextStepBanner } from "@/components/workspace/next-step-banner";
+import { useExport } from "@/components/workspace/use-export";
+import { isEditableTarget, resolveShortcut, SHORTCUT_LABELS } from "@/lib/shortcuts";
 import { DataPreview } from "@/components/workspace/data-preview";
 import { AiPlanningPanel } from "@/components/workspace/ai-planning-panel";
 import { ExportToolbar } from "@/components/workspace/export-toolbar";
@@ -56,7 +67,8 @@ const MODULES: Array<{ id: ModuleId; label: string; icon: React.ComponentType<{ 
 ];
 
 function WorkspaceShell() {
-  const { datasets, datasetOrder, activeDatasetId } = useWorkspace();
+  const { datasets, datasetOrder, activeDatasetId, setActiveDataset, undo, redo, canUndo, canRedo } = useWorkspace();
+  const { openPicker, loadSample, busy } = useImport();
   const { theme, toggleTheme } = useTheme();
   const themeReady = React.useSyncExternalStore(
     () => () => undefined,
@@ -64,10 +76,111 @@ function WorkspaceShell() {
     () => false,
   );
   const [activeModule, setActiveModule] = React.useState<ModuleId>("overview");
-  const uploadRef = React.useRef<FileUploadHandle>(null);
+  const [paletteOpen, setPaletteOpen] = React.useState(false);
 
   const activeDataset = activeDatasetId ? datasets[activeDatasetId] : undefined;
   const activeLabel = MODULES.find((module) => module.id === activeModule)?.label ?? "";
+  const { exportAs } = useExport(activeDataset);
+
+  const commands = React.useMemo<Command[]>(() => {
+    const list: Command[] = MODULES.map(({ id, label, icon }, index) => ({
+      id: `go-${id}`,
+      label: `Ir para ${label}`,
+      group: "Navegar",
+      icon,
+      keywords: "abrir módulo tela",
+      shortcut: `Alt ${index + 1}`,
+      run: () => setActiveModule(id),
+    }));
+    list.push(
+      {
+        id: "import",
+        label: "Importar arquivo",
+        group: "Arquivo",
+        icon: Upload,
+        keywords: "abrir carregar enviar planilha xlsx csv",
+        shortcut: SHORTCUT_LABELS.import,
+        run: openPicker,
+      },
+      {
+        id: "sample",
+        label: "Usar planilha de exemplo",
+        group: "Arquivo",
+        icon: Sparkles,
+        keywords: "demo testar experimentar",
+        run: () => void loadSample(),
+      },
+    );
+    if (activeDataset) {
+      list.push(
+        { id: "export-xlsx", label: "Exportar XLSX", group: "Arquivo", icon: FileSpreadsheet, keywords: "baixar excel salvar", run: () => void exportAs("xlsx") },
+        { id: "export-csv", label: "Exportar CSV", group: "Arquivo", icon: FileText, keywords: "baixar salvar", run: () => void exportAs("csv") },
+      );
+    }
+    if (datasetOrder.length > 1) {
+      for (const id of datasetOrder) {
+        const dataset = datasets[id];
+        if (dataset && id !== activeDatasetId) {
+          list.push({
+            id: `open-${id}`,
+            label: `Trabalhar com ${dataset.name}`,
+            group: "Arquivos abertos",
+            icon: Files,
+            keywords: "trocar alternar arquivo ativo",
+            run: () => setActiveDataset(id),
+          });
+        }
+      }
+    }
+    if (canUndo) list.push({ id: "undo", label: "Desfazer", group: "Edição", icon: Undo2, shortcut: SHORTCUT_LABELS.undo, run: undo });
+    if (canRedo) list.push({ id: "redo", label: "Refazer", group: "Edição", icon: Redo2, shortcut: SHORTCUT_LABELS.redo, run: redo });
+    if (themeReady) {
+      list.push({
+        id: "theme",
+        label: theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro",
+        group: "Aparência",
+        icon: theme === "dark" ? Sun : Moon,
+        keywords: "modo noite dia",
+        run: toggleTheme,
+      });
+    }
+    return list;
+  }, [openPicker, loadSample, activeDataset, exportAs, datasetOrder, datasets, activeDatasetId, setActiveDataset, canUndo, canRedo, undo, redo, themeReady, theme, toggleTheme]);
+
+  // Keyboard shortcuts. The handler reads the latest actions through a ref so
+  // the listener is attached once instead of on every state change.
+  const shortcutRef = React.useRef({ undo, redo, openPicker });
+  React.useEffect(() => {
+    shortcutRef.current = { undo, redo, openPicker };
+  });
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = resolveShortcut(event, isEditableTarget(event.target));
+      if (!action) return;
+      event.preventDefault();
+      switch (action.type) {
+        case "palette":
+          setPaletteOpen((open) => !open);
+          break;
+        case "undo":
+          shortcutRef.current.undo();
+          break;
+        case "redo":
+          shortcutRef.current.redo();
+          break;
+        case "import":
+          shortcutRef.current.openPicker();
+          break;
+        case "module": {
+          const target = MODULES[action.index];
+          if (target) setActiveModule(target.id);
+          break;
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background lg:flex-row">
@@ -136,9 +249,17 @@ function WorkspaceShell() {
           </div>
           <span className="text-sm font-semibold">SheetOps AI</span>
         </div>
-        <Link href="/" aria-label="Voltar ao início" className="text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="size-4" aria-hidden="true" />
-        </Link>
+        <div className="flex items-center gap-1 text-muted-foreground">
+          <button type="button" aria-label="Desfazer última alteração" onClick={undo} disabled={!canUndo} className="rounded-md p-2 hover:bg-muted disabled:opacity-40">
+            <Undo2 className="size-4" aria-hidden="true" />
+          </button>
+          <button type="button" aria-label="Abrir paleta de comandos" onClick={() => setPaletteOpen(true)} className="rounded-md p-2 hover:bg-muted">
+            <CommandIcon className="size-4" aria-hidden="true" />
+          </button>
+          <Link href="/" aria-label="Voltar ao início" className="rounded-md p-2 hover:bg-muted">
+            <ArrowLeft className="size-4" aria-hidden="true" />
+          </Link>
+        </div>
       </div>
 
       {/* Mobile module tabs */}
@@ -171,8 +292,32 @@ function WorkspaceShell() {
             <span className="text-muted-subtle">/</span>
             <span className="font-medium text-foreground">{activeLabel}</span>
           </p>
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Abrir paleta de comandos"
+              className="flex items-center gap-2 rounded-md border border-border bg-background px-3 py-1.5 text-muted-foreground hover:border-border-hover hover:text-foreground"
+            >
+              <CommandIcon className="size-3.5" aria-hidden="true" />
+              Buscar ou executar…
+              <kbd className="rounded border border-border px-1.5 py-0.5 text-[10px]">Ctrl K</kbd>
+            </button>
+            <Tooltip label="Desfazer (Ctrl Z)">
+              <button type="button" aria-label="Desfazer última alteração" onClick={undo} disabled={!canUndo} className="rounded-md p-2 hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent">
+                <Undo2 className="size-4" aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Tooltip label="Refazer (Ctrl Shift Z)">
+              <button type="button" aria-label="Refazer alteração" onClick={redo} disabled={!canRedo} className="rounded-md p-2 hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent">
+                <Redo2 className="size-4" aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <Button type="button" size="sm" onClick={openPicker} disabled={busy} aria-label="Importar (Ctrl O)" className="gap-2">
+              <Upload className="size-4" aria-hidden="true" />
+              Importar
+            </Button>
+            <span className="hidden items-center gap-1.5 rounded-full border border-border px-2.5 py-1 xl:flex">
               <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
               Processamento local
             </span>
@@ -190,30 +335,28 @@ function WorkspaceShell() {
             ) : (
               <span className="size-8" aria-hidden="true" />
             )}
-            <Tooltip label="Ajuda">
-              <button
-                type="button"
-                aria-label="Ajuda"
-                className="rounded-md p-2 hover:bg-muted hover:text-foreground"
-              >
-                <CircleHelp className="size-4" aria-hidden="true" />
-              </button>
-            </Tooltip>
           </div>
         </header>
+        <FilesBar />
         <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
             {activeModule === "overview" && (
-              <OverviewModule dataset={activeDataset} datasets={datasets} datasetOrder={datasetOrder} uploadRef={uploadRef} />
+              <OverviewModule
+                dataset={activeDataset}
+                datasets={datasets}
+                datasetOrder={datasetOrder}
+                onOpenQuality={() => setActiveModule("quality")}
+              />
             )}
-            {activeModule === "quality" && <QualityModule dataset={activeDataset} uploadRef={uploadRef} />}
-            {activeModule === "clean" && <CleanModule dataset={activeDataset} uploadRef={uploadRef} />}
-            {activeModule === "merge" && <MultiDatasetTools mode="merge" uploadRef={uploadRef} />}
-            {activeModule === "compare" && <MultiDatasetTools mode="compare" uploadRef={uploadRef} />}
-            {activeModule === "reconcile" && <MultiDatasetTools mode="reconcile" uploadRef={uploadRef} />}
+            {activeModule === "quality" && <QualityModule dataset={activeDataset} />}
+            {activeModule === "clean" && <CleanModule dataset={activeDataset} />}
+            {activeModule === "merge" && <MultiDatasetTools mode="merge" />}
+            {activeModule === "compare" && <MultiDatasetTools mode="compare" />}
+            {activeModule === "reconcile" && <MultiDatasetTools mode="reconcile" />}
           </div>
         </main>
       </div>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
     </div>
   );
 }
@@ -222,27 +365,18 @@ function OverviewModule({
   dataset,
   datasets,
   datasetOrder,
-  uploadRef,
+  onOpenQuality,
 }: {
   dataset?: Dataset;
   datasets: Record<string, Dataset>;
   datasetOrder: string[];
-  uploadRef: React.RefObject<FileUploadHandle | null>;
+  onOpenQuality: () => void;
 }) {
   if (!dataset) {
     return (
       <div className="flex flex-col gap-7">
-        <PageHeader
-          title="Visão geral"
-          description="Importe uma planilha para começar sua análise."
-          action={
-            <Button type="button" onClick={() => uploadRef.current?.open()} className="gap-2">
-              <FileSpreadsheet className="size-4" aria-hidden="true" />
-              Importar arquivo
-            </Button>
-          }
-        />
-        <FileUpload ref={uploadRef} />
+        <PageHeader title="Visão geral" description="Importe uma planilha para começar sua análise." />
+        <FileUpload />
       </div>
     );
   }
@@ -252,7 +386,7 @@ function OverviewModule({
       dataset={dataset}
       datasets={datasets}
       datasetOrder={datasetOrder}
-      uploadRef={uploadRef}
+      onOpenQuality={onOpenQuality}
     />
   );
 }
@@ -261,12 +395,12 @@ function OverviewDashboard({
   dataset,
   datasets,
   datasetOrder,
-  uploadRef,
+  onOpenQuality,
 }: {
   dataset: Dataset;
   datasets: Record<string, Dataset>;
   datasetOrder: string[];
-  uploadRef: React.RefObject<FileUploadHandle | null>;
+  onOpenQuality: () => void;
 }) {
   const { lastResult } = useWorkspace();
   // Scanning every cell is expensive; recompute only when the dataset changes,
@@ -279,13 +413,9 @@ function OverviewDashboard({
       <PageHeader
         title="Visão geral"
         description="Gerencie e analise seus arquivos em um único fluxo."
-        action={
-          <Button type="button" onClick={() => uploadRef.current?.open()} className="gap-2">
-            <FileSpreadsheet className="size-4" aria-hidden="true" />
-            Importar arquivo
-          </Button>
-        }
       />
+
+      <NextStepBanner dataset={dataset} onOpenQuality={onOpenQuality} />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Arquivos importados" value={formatNumber(datasetOrder.length)} icon={Files} />
@@ -304,10 +434,6 @@ function OverviewDashboard({
         />
       </div>
 
-      <div className="hidden">
-        <FileUpload ref={uploadRef} />
-      </div>
-
       <ExportToolbar dataset={dataset} />
       {lastResult && <ChangesPreview result={lastResult} />}
       <DataPreview dataset={dataset} health={health} />
@@ -315,7 +441,7 @@ function OverviewDashboard({
   );
 }
 
-function QualityModule({ dataset, uploadRef }: { dataset?: Dataset; uploadRef: React.RefObject<FileUploadHandle | null> }) {
+function QualityModule({ dataset }: { dataset?: Dataset }) {
   const header = (
     <PageHeader
       title="Qualidade dos dados"
@@ -326,7 +452,7 @@ function QualityModule({ dataset, uploadRef }: { dataset?: Dataset; uploadRef: R
     return (
       <div className="flex flex-col gap-7">
         {header}
-        <FileUpload ref={uploadRef} />
+        <FileUpload />
       </div>
     );
   }
@@ -338,12 +464,12 @@ function QualityModule({ dataset, uploadRef }: { dataset?: Dataset; uploadRef: R
   );
 }
 
-function CleanModule({ dataset, uploadRef }: { dataset?: Dataset; uploadRef: React.RefObject<FileUploadHandle | null> }) {
+function CleanModule({ dataset }: { dataset?: Dataset }) {
   if (!dataset) {
     return (
       <div className="flex flex-col gap-7">
         <PageHeader title="Limpeza com IA" description="Descreva em linguagem natural o que deseja corrigir nos dados." />
-        <FileUpload ref={uploadRef} />
+        <FileUpload />
       </div>
     );
   }
@@ -359,7 +485,9 @@ function CleanModule({ dataset, uploadRef }: { dataset?: Dataset; uploadRef: Rea
 export default function WorkspacePage() {
   return (
     <WorkspaceProvider>
-      <WorkspaceShell />
+      <ImportProvider>
+        <WorkspaceShell />
+      </ImportProvider>
     </WorkspaceProvider>
   );
 }

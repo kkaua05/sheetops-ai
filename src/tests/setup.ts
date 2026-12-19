@@ -58,3 +58,8 @@ function ensureWebStorage(): void {
 }
 
 ensureWebStorage();
+
+/** jsdom does not implement scrollIntoView (browsers do); components call it to follow a selection. */
+if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = function scrollIntoView() {};
+}

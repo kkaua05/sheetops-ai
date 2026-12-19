@@ -260,8 +260,8 @@ test.describe("Importing files", () => {
     ]);
 
     await page.getByRole("button", { name: "Consolidar" }).click();
-    await expect(page.getByText("um.csv", { exact: true })).toBeVisible();
-    await expect(page.getByText("dois.csv", { exact: true })).toBeVisible();
+    await expect(page.getByRole("main").getByText("um.csv", { exact: true })).toBeVisible();
+    await expect(page.getByRole("main").getByText("dois.csv", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Consolidar arquivos" })).toBeEnabled();
   });
 
@@ -551,5 +551,131 @@ test.describe("Quality, recipes and reports", () => {
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Exportar relatório (XLSX)" }).click();
     expect((await download).suggestedFilename()).toBe("relatorio-comparacao.xlsx");
+  });
+});
+
+test.describe("Faster workflows", () => {
+  const csv = (name: string, rows: string[]) => ({
+    name,
+    mimeType: "text/csv",
+    buffer: Buffer.from(["nome,cidade", ...rows, ""].join("\n")),
+  });
+
+  test("a new user can try the sample and is guided to the fixes", async ({ page }) => {
+    const problems = collectConsoleProblems(page);
+    await page.route("**/api/ai/status*", (route) => route.fulfill({ json: { configured: false, message: "off" } }));
+    await page.goto("/workspace");
+
+    await page.getByRole("button", { name: "Usar planilha de exemplo" }).click();
+    await expect(page.getByRole("heading", { name: "exemplo-clientes.csv" })).toBeVisible();
+    await expect(page.getByText(/correç(ão|ões) automática/)).toBeVisible();
+
+    await page.getByRole("button", { name: /Ver correções/ }).click();
+    await expect(page.locator("h1")).toHaveText("Qualidade dos dados");
+    expect(problems).toEqual([]);
+  });
+
+  test("the command palette navigates, filters without accents and closes with Escape", async ({ page }) => {
+    await page.goto("/workspace");
+    await expect(page.getByText("Arraste sua planilha aqui")).toBeVisible();
+
+    await page.keyboard.press("Control+k");
+    const dialog = page.getByRole("dialog", { name: "Paleta de comandos" });
+    await expect(dialog).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Buscar comando" })).toBeFocused();
+
+    // "visao" must find "Visão geral": accents and case are ignored.
+    await page.keyboard.type("visao");
+    await expect(dialog.getByRole("option")).toHaveCount(1);
+    await expect(dialog.getByRole("option")).toContainText("Visão geral");
+
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("LIMPEZA");
+    await expect(dialog.getByRole("option")).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("h1")).toHaveText("Limpeza com IA");
+
+    await page.keyboard.press("Control+k");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  });
+
+  test("Alt+number jumps between modules", async ({ page }) => {
+    await page.goto("/workspace");
+    await page.keyboard.press("Alt+2");
+    await expect(page.locator("h1")).toHaveText("Qualidade dos dados");
+    await page.keyboard.press("Alt+1");
+    await expect(page.locator("h1")).toHaveText("Visão geral");
+  });
+
+  test("files can be switched and removed, and undo/redo work from the keyboard", async ({ page }) => {
+    await page.goto("/workspace");
+    const input = page.locator('input[type="file"]');
+    await input.setInputFiles([csv("a.csv", ["Ana,SP"]), csv("b.csv", ["Bia,RJ"])]);
+
+    const bar = page.getByRole("navigation", { name: "Arquivos importados" });
+    await expect(bar.getByRole("button", { name: /^b\.csv/ })).toHaveAttribute("aria-current", "true");
+
+    await bar.getByRole("button", { name: /^a\.csv/ }).click();
+    await expect(page.getByRole("heading", { name: "a.csv" })).toBeVisible();
+
+    await bar.getByRole("button", { name: "Remover a.csv" }).click();
+    await expect(bar.getByRole("button", { name: /^a\.csv/ })).toHaveCount(0);
+
+    await page.keyboard.press("Control+z");
+    await expect(bar.getByRole("button", { name: /^a\.csv/ })).toBeVisible();
+
+    await page.keyboard.press("Control+Shift+z");
+    await expect(bar.getByRole("button", { name: /^a\.csv/ })).toHaveCount(0);
+  });
+
+  test("Ctrl+Z inside the search box edits text and does not undo the workspace", async ({ page }) => {
+    await page.goto("/workspace");
+    await page.locator('input[type="file"]').setInputFiles([csv("a.csv", ["Ana,SP"])]);
+    await expect(page.getByRole("heading", { name: "a.csv" })).toBeVisible();
+
+    await page.getByRole("searchbox", { name: "Buscar nas linhas" }).fill("ana");
+    await page.keyboard.press("Control+z");
+    await expect(page.getByRole("navigation", { name: "Arquivos importados" })).toBeVisible();
+  });
+
+  test("a file dropped anywhere on the page is imported", async ({ page }) => {
+    await page.goto("/workspace");
+    const data = await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["nome,cidade\nAna,SP\n"], "solto.csv", { type: "text/csv" }));
+      return transfer;
+    });
+
+    await page.dispatchEvent("main", "dragenter", { dataTransfer: data });
+    await expect(page.getByText("Solte para importar")).toBeVisible();
+    await page.dispatchEvent("main", "drop", { dataTransfer: data });
+    await expect(page.getByRole("heading", { name: "solto.csv" })).toBeVisible();
+    await expect(page.getByText("Solte para importar")).toBeHidden();
+  });
+
+  test("the table can be searched and sorted without changing the file", async ({ page }) => {
+    await page.goto("/workspace");
+    await page.locator('input[type="file"]').setInputFiles([
+      csv("lista.csv", ["João,SP", "ana,RJ", "Bruno,MG"]),
+    ]);
+    await expect(page.getByRole("heading", { name: "lista.csv" })).toBeVisible();
+    const table = page.locator("table").last();
+    const names = () => table.locator("tbody tr td:nth-child(2)").allTextContents();
+
+    await page.getByRole("button", { name: /^nome/ }).click();
+    expect(await names()).toEqual(["ana", "Bruno", "João"]);
+
+    await page.getByRole("searchbox", { name: "Buscar nas linhas" }).fill("joao");
+    await expect(page.getByText("1 de 3 linhas")).toBeVisible();
+    expect(await names()).toEqual(["João"]);
+
+    // Sorting and searching are only a view: the file order comes back.
+    await page.getByRole("button", { name: "Limpar busca" }).click();
+    await page.getByRole("button", { name: /^nome/ }).click(); // desc
+    await page.getByRole("button", { name: /^nome/ }).click(); // off
+    expect(await names()).toEqual(["João", "ana", "Bruno"]);
   });
 });

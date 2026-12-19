@@ -16,6 +16,7 @@ vi.mock("@/lib/spreadsheet/download", () => ({
 
 import { MultiDatasetTools } from "./multi-dataset-tools";
 import { WorkspaceProvider, useWorkspace } from "./workspace-context";
+import { ImportProvider } from "./import-context";
 import { ToastProvider } from "@/components/ui/toast";
 import { makeDataset } from "@/tests/fixtures";
 import type { Dataset } from "@/types/dataset";
@@ -60,15 +61,16 @@ function Harness({ mode }: { mode: "compare" | "reconcile" }) {
     addDataset(fileA());
     addDataset(fileB());
   }, [addDataset]);
-  const uploadRef = React.useRef(null);
-  return datasetOrder.length === 2 ? <MultiDatasetTools mode={mode} uploadRef={uploadRef} /> : null;
+  return datasetOrder.length === 2 ? <MultiDatasetTools mode={mode} /> : null;
 }
 
 function renderMode(mode: "compare" | "reconcile") {
   return render(
     <ToastProvider>
       <WorkspaceProvider>
-        <Harness mode={mode} />
+        <ImportProvider>
+          <Harness mode={mode} />
+        </ImportProvider>
       </WorkspaceProvider>
     </ToastProvider>,
   );

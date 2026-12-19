@@ -30,7 +30,7 @@ import { triggerDownload } from "@/lib/spreadsheet/download";
 import type { Dataset } from "@/types/dataset";
 import type { ComparisonResult, ReconciliationResult } from "@/types/results";
 import { useWorkspace } from "@/components/workspace/workspace-context";
-import { FileUpload, type FileUploadHandle } from "@/components/workspace/file-upload";
+import { useImport } from "@/components/workspace/import-context";
 import {
   Badge,
   Button,
@@ -46,7 +46,6 @@ type Mode = "merge" | "compare" | "reconcile";
 
 interface MultiDatasetToolsProps {
   mode: Mode;
-  uploadRef: React.RefObject<FileUploadHandle | null>;
 }
 
 /** Rows listed in result tables; the counters above them are always exact. */
@@ -682,11 +681,11 @@ function PairTools({ mode, available }: { mode: "compare" | "reconcile"; availab
   );
 }
 
-export function MultiDatasetTools({ mode, uploadRef }: MultiDatasetToolsProps) {
+export function MultiDatasetTools({ mode }: MultiDatasetToolsProps) {
   const { datasets, datasetOrder } = useWorkspace();
   const available = datasetOrder.map((id) => datasets[id]).filter((dataset): dataset is Dataset => Boolean(dataset));
   const copy = COPY[mode];
-  const openImport = () => uploadRef.current?.open();
+  const { openPicker: openImport } = useImport();
 
   return (
     <div className="flex flex-col gap-7">
@@ -701,11 +700,6 @@ export function MultiDatasetTools({ mode, uploadRef }: MultiDatasetToolsProps) {
             Importar arquivo
           </Button>
         )}
-      </div>
-
-      {/* Headless importer so files can be added without leaving this module. */}
-      <div className="hidden">
-        <FileUpload ref={uploadRef} />
       </div>
 
       {available.length < 2 ? (

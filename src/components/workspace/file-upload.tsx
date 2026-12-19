@@ -1,20 +1,18 @@
 "use client";
 
 /**
- * FileUpload — accessible drag-and-drop + click-to-browse file importer.
+ * FileUpload — the empty-state dropzone.
  *
- * Parses files client-side via useFileParser and registers the resulting
- * dataset in the workspace. Shows loading and error states inline, and
- * exposes an imperative `open()` handle so the workspace header's
- * "Importar arquivo" button can trigger the same file picker.
+ * Purely presentational: the file input, parsing, toasts and the page-wide
+ * drop target live in `ImportProvider` (see `import-context.tsx`), so this card
+ * only asks it to open the picker or load the sample.
  */
 
 import * as React from "react";
-import { useWorkspace } from "@/components/workspace/workspace-context";
-import { useFileParser, type FileError } from "@/components/workspace/use-file-parser";
+import { useImport } from "@/components/workspace/import-context";
+import type { FileError } from "@/components/workspace/use-file-parser";
 import { Button, Card, Spinner } from "@/components/ui/primitives";
-import { useToast } from "@/components/ui/toast";
-import { AlertCircle, FileSpreadsheet, Upload } from "lucide-react";
+import { AlertCircle, FileSpreadsheet, Sparkles, Upload } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { LIMITS } from "@/config/limits";
 
@@ -44,76 +42,8 @@ const STATUS_LABELS: Record<string, string> = {
   parsing: "Analisando estrutura...",
 };
 
-export interface FileUploadHandle {
-  open: () => void;
-}
-
-export const FileUpload = React.forwardRef<FileUploadHandle>(function FileUpload(_props, ref) {
-  const { addDataset } = useWorkspace();
-  const { toast } = useToast();
-  const { status, error, parseFile, reset } = useFileParser();
-  const [isDragging, setIsDragging] = React.useState(false);
-  const inputRef = React.useRef<HTMLInputElement>(null);
-
-  const busy = status === "reading" || status === "parsing";
-
-  const onBrowse = React.useCallback(() => {
-    reset();
-    inputRef.current?.click();
-  }, [reset]);
-
-  React.useImperativeHandle(ref, () => ({ open: onBrowse }), [onBrowse]);
-
-  const handleFiles = React.useCallback(
-    async (files: FileList | File[]) => {
-      const list = Array.from(files);
-      if (list.length === 0) return;
-
-      // Several files can be dropped at once (needed for merge/compare).
-      const accepted = list.slice(0, LIMITS.MAX_FILES_PER_OPERATION);
-      if (list.length > accepted.length) {
-        toast({
-          variant: "info",
-          title: `Apenas ${accepted.length} arquivos foram importados.`,
-          description: `O limite é de ${LIMITS.MAX_FILES_PER_OPERATION} arquivos por vez.`,
-        });
-      }
-
-      for (const file of accepted) {
-        const dataset = await parseFile(file);
-        if (!dataset) continue;
-        addDataset(dataset);
-        toast({
-          variant: "success",
-          title: "Arquivo importado com sucesso.",
-          description: `${dataset.name} · ${dataset.rows.length.toLocaleString("pt-BR")} linhas`,
-        });
-      }
-    },
-    [parseFile, addDataset, toast],
-  );
-
-  React.useEffect(() => {
-    if (error) {
-      toast({
-        variant: "error",
-        title: "Não foi possível importar o arquivo.",
-        description: messageFor(error),
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [error]);
-
-  const onDrop = React.useCallback(
-    (event: React.DragEvent) => {
-      event.preventDefault();
-      setIsDragging(false);
-      if (event.dataTransfer.files.length > 0) {
-        void handleFiles(event.dataTransfer.files);
-      }
-    },
-    [handleFiles],
-  );
+export function FileUpload() {
+  const { openPicker, loadSample, status, error, busy, dragging } = useImport();
 
   return (
     <Card className="w-full max-w-2xl">
@@ -121,38 +51,20 @@ export const FileUpload = React.forwardRef<FileUploadHandle>(function FileUpload
         role="button"
         tabIndex={0}
         aria-label="Enviar arquivo XLSX ou CSV"
-        onClick={onBrowse}
+        onClick={openPicker}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            onBrowse();
+            openPicker();
           }
         }}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDragging(true);
-        }}
-        onDragLeave={() => setIsDragging(false)}
-        onDrop={onDrop}
         className={cn(
           "flex cursor-pointer flex-col items-center justify-center gap-4 rounded-lg border border-dashed p-10 text-center transition-colors sm:p-14",
-          isDragging
+          dragging
             ? "border-primary bg-accent"
             : "border-border hover:border-border-hover hover:bg-accent/50",
         )}
       >
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".xlsx,.csv"
-          multiple
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files) void handleFiles(e.target.files);
-            e.target.value = "";
-          }}
-        />
-
         {busy ? (
           <>
             <Spinner className="size-8 text-primary" />
@@ -165,7 +77,7 @@ export const FileUpload = React.forwardRef<FileUploadHandle>(function FileUpload
             <div
               className={cn(
                 "flex size-14 items-center justify-center rounded-xl bg-primary/10 transition-transform duration-300",
-                isDragging && "scale-110",
+                dragging && "scale-110",
               )}
             >
               <Upload className="size-6 text-primary" aria-hidden="true" />
@@ -173,7 +85,7 @@ export const FileUpload = React.forwardRef<FileUploadHandle>(function FileUpload
             <div>
               <p className="text-base font-semibold">Arraste sua planilha aqui</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                XLSX ou CSV · até {LIMITS.MAX_FILE_SIZE_MB} MB
+                XLSX ou CSV · até {LIMITS.MAX_FILE_SIZE_MB} MB · tudo é processado no seu navegador
               </p>
             </div>
             <Button type="button" variant="outline" size="sm" className="gap-2">
@@ -183,6 +95,20 @@ export const FileUpload = React.forwardRef<FileUploadHandle>(function FileUpload
           </>
         )}
       </div>
+
+      {!busy && (
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-4 py-4 text-sm text-muted-foreground">
+          <span>Quer só experimentar?</span>
+          <button
+            type="button"
+            onClick={() => void loadSample()}
+            className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
+          >
+            <Sparkles className="size-3.5" aria-hidden="true" />
+            Usar planilha de exemplo
+          </button>
+        </div>
+      )}
 
       {error && (
         <div
@@ -195,4 +121,4 @@ export const FileUpload = React.forwardRef<FileUploadHandle>(function FileUpload
       )}
     </Card>
   );
-});
+}
