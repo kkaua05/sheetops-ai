@@ -150,3 +150,22 @@ describe("compareDatasets - reported keys", () => {
     expect(byStatus("only_in_b")).toEqual(["Caio"]);
   });
 });
+
+describe("compareDatasets - hostile column names", () => {
+  it("counts changes in columns named like object internals", () => {
+    const columns = [
+      { id: "k", name: "Chave" },
+      { id: "p", name: "__proto__" },
+      { id: "c", name: "constructor" },
+    ];
+    const a = makeDataset(columns, [{ k: "1", p: "x", c: "y" }]);
+    const b = makeDataset(columns, [{ k: "1", p: "z", c: "w" }]);
+    const result = compareDatasets(a, b, { keyColumns: ["Chave"] });
+
+    expect(result.changed).toBe(1);
+    expect(Object.entries(result.changedByColumn).sort()).toEqual([
+      ["__proto__", 1],
+      ["constructor", 1],
+    ]);
+  });
+});

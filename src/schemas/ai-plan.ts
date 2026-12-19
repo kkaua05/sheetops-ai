@@ -7,8 +7,10 @@
 
 import { z } from "zod";
 import { operationSchema } from "./operations";
+import { LIMITS } from "@/config/limits";
 
-const count = z.number().int().min(0);
+// Tallies are bounded by the most rows a (merged) workspace can hold.
+const count = z.number().int().min(0).max(LIMITS.MAX_ROWS * LIMITS.MAX_FILES_PER_OPERATION);
 
 /** Aggregate counts describing a column's content. No values, only tallies. */
 export const aiColumnStatsSchema = z.object({
@@ -29,8 +31,8 @@ export const aiColumnStatsSchema = z.object({
 
 /** A minimized, sanitized column profile sent to the AI. */
 export const aiColumnProfileSchema = z.object({
-  columnId: z.string().min(1),
-  name: z.string().min(1),
+  columnId: z.string().min(1).max(LIMITS.MAX_COLUMN_NAME_LENGTH + 24),
+  name: z.string().min(1).max(LIMITS.MAX_COLUMN_NAME_LENGTH),
   inferredType: z.enum([
     "string",
     "number",
@@ -41,30 +43,30 @@ export const aiColumnProfileSchema = z.object({
     "document",
     "unknown",
   ]),
-  nonEmpty: z.number().int().min(0),
-  empty: z.number().int().min(0),
-  unique: z.number().int().min(0),
+  nonEmpty: count,
+  empty: count,
+  unique: count,
   /** Tallies over `sampleSize` rows; absent for clients that don't send them. */
   stats: aiColumnStatsSchema.optional(),
 });
 
 /** A minimized, sanitized dataset profile sent to the AI. */
 export const aiDatasetProfileSchema = z.object({
-  datasetId: z.string().min(1),
-  name: z.string().min(1),
-  rowCount: z.number().int().min(0),
-  columnCount: z.number().int().min(0),
+  datasetId: z.string().min(1).max(100),
+  name: z.string().min(1).max(255),
+  rowCount: count,
+  columnCount: z.number().int().min(0).max(LIMITS.MAX_COLUMNS),
   /** Rows scanned to compute the per-column `stats` (evenly spaced sample). */
-  sampleSize: z.number().int().min(0).optional(),
+  sampleSize: count.optional(),
   /** Rows where every cell is empty / rows repeated entirely (sample-based). */
-  emptyRows: z.number().int().min(0).optional(),
-  duplicateRows: z.number().int().min(0).optional(),
-  columns: z.array(aiColumnProfileSchema).max(100),
+  emptyRows: count.optional(),
+  duplicateRows: count.optional(),
+  columns: z.array(aiColumnProfileSchema).max(LIMITS.MAX_COLUMNS),
 });
 
 /** The request body for `POST /api/ai/plan`. */
 export const aiPlanRequestSchema = z.object({
-  prompt: z.string().min(1).max(2000),
+  prompt: z.string().min(1).max(LIMITS.MAX_PROMPT_LENGTH),
   datasets: z.array(aiDatasetProfileSchema).min(1).max(10),
 });
 

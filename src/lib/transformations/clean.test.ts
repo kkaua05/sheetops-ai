@@ -177,6 +177,18 @@ describe("applyClean - FILTER_ROWS", () => {
   });
 });
 
+describe("applyClean - NORMALIZE_DOCUMENT with numeric cells", () => {
+  it("restores the leading zero of a CPF stored as a number and formats it", () => {
+    const dataset = makeDataset([{ id: "doc", name: "CPF" }], [{ doc: 4252011043 }, { doc: 52998224725 }, { doc: 1234567891 }]);
+    const { dataset: result, changes } = applyClean(dataset, {
+      type: "NORMALIZE_DOCUMENT",
+      columns: [{ columnId: "doc", columnName: "CPF" }],
+    });
+    expect(result.rows.map((row) => row.doc)).toEqual(["042.520.110-43", "529.982.247-25", 1234567891]);
+    expect(changes).toHaveLength(2);
+  });
+});
+
 describe("applyClean - SORT_ROWS", () => {
   it("sorts ascending", () => {
     const dataset = makeDataset(columns, [
@@ -205,6 +217,45 @@ describe("applyClean - SORT_ROWS", () => {
       direction: "DESC",
     });
     expect(result.rows[0].c_name).toBe("Maria");
+  });
+});
+
+describe("applyClean - SORT_ROWS by value", () => {
+  const sortBy = (values: Array<string | number | null>, direction: "ASC" | "DESC" = "ASC") => {
+    const dataset = makeDataset([{ id: "v", name: "V" }], values.map((v) => ({ v })));
+    const { dataset: result } = applyClean(dataset, { type: "SORT_ROWS", columnId: "v", columnName: "V", direction });
+    return result.rows.map((row) => row.v);
+  };
+
+  it("orders numbers by value, including negatives and decimal commas", () => {
+    expect(sortBy(["-5", "3", "-10", "2,5", "10"])).toEqual(["-10", "-5", "2,5", "3", "10"]);
+    expect(sortBy([10, 2, "1,5"])).toEqual(["1,5", 2, 10]);
+  });
+
+  it("orders dates chronologically, not alphabetically", () => {
+    expect(sortBy(["01/02/2024", "31/01/2024", "15/12/2023"])).toEqual(["15/12/2023", "31/01/2024", "01/02/2024"]);
+  });
+
+  it("puts empty cells first when ascending and last when descending", () => {
+    expect(sortBy(["b", null, "a"])).toEqual([null, "a", "b"]);
+    expect(sortBy(["b", null, "a"], "DESC")).toEqual(["b", "a", null]);
+  });
+
+  it("is stable for equal keys", () => {
+    const dataset = makeDataset(
+      [{ id: "k", name: "K" }, { id: "n", name: "N" }],
+      [{ k: "x", n: 1 }, { k: "x", n: 2 }, { k: "a", n: 3 }],
+    );
+    const { dataset: result } = applyClean(dataset, { type: "SORT_ROWS", columnId: "k", columnName: "K", direction: "ASC" });
+    expect(result.rows.map((row) => row.n)).toEqual([3, 1, 2]);
+  });
+
+  it("sorts 50,000 rows well within a second or two", () => {
+    const rows = Array.from({ length: 50_000 }, (_, i) => ({ v: `Cliente ${(i * 7919) % 50_000}` }));
+    const dataset = makeDataset([{ id: "v", name: "V" }], rows);
+    const started = performance.now();
+    applyClean(dataset, { type: "SORT_ROWS", columnId: "v", columnName: "V", direction: "ASC" });
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
 

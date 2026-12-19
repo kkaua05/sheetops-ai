@@ -326,6 +326,64 @@ test.describe("AI API surface", () => {
   });
 });
 
+test.describe("Security headers", () => {
+  for (const path of ["/", "/workspace"]) {
+    test(`${path} ships a strict, per-request CSP and the hardening headers`, async ({ request }) => {
+      const response = await request.get(path);
+      const headers = response.headers();
+      const csp = headers["content-security-policy"] ?? "";
+
+      expect(csp).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/);
+      expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+      expect(csp).toContain("frame-ancestors 'none'");
+      expect(csp).toContain("object-src 'none'");
+      expect(headers["x-content-type-options"]).toBe("nosniff");
+      expect(headers["x-frame-options"]).toBe("DENY");
+      expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+      expect(headers["permissions-policy"]).toContain("camera=()");
+      expect(headers["cross-origin-opener-policy"]).toBe("same-origin");
+      expect(headers["x-powered-by"]).toBeUndefined();
+    });
+  }
+
+  test("the nonce changes on every request and every inline script carries it", async ({ request }) => {
+    const nonceOf = (csp: string) => /'nonce-([^']+)'/.exec(csp)?.[1];
+    const first = await request.get("/");
+    const second = await request.get("/");
+    const nonce = nonceOf(first.headers()["content-security-policy"]);
+
+    expect(nonce).toBeTruthy();
+    expect(nonce).not.toBe(nonceOf(second.headers()["content-security-policy"]));
+
+    const html = await first.text();
+    const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>/g)].map((match) => match[0]);
+    expect(inline.length).toBeGreaterThan(0);
+    for (const tag of inline) expect(tag).toContain(`nonce="${nonce}"`);
+  });
+
+  test("API responses forbid everything and are never cached", async ({ request }) => {
+    const response = await request.get("/api/ai/status");
+    const headers = response.headers();
+    expect(headers["content-security-policy"]).toContain("default-src 'none'");
+    expect(headers["cache-control"]).toBe("no-store");
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+  });
+
+  test("the plan endpoint refuses non-JSON bodies and cross-site browser requests", async ({ request }) => {
+    const form = await request.post("/api/ai/plan", {
+      headers: { "content-type": "text/plain" },
+      data: '{"prompt":"x"}',
+    });
+    expect(form.status()).toBe(415);
+
+    const crossSite = await request.post("/api/ai/plan", {
+      headers: { "sec-fetch-site": "cross-site" },
+      data: { prompt: "x", datasets: [] },
+    });
+    expect(crossSite.status()).toBe(403);
+  });
+});
+
 test.describe("Quality, recipes and reports", () => {
   const nl = "\n";
   const messyCsv = [

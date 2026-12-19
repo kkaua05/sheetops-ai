@@ -48,8 +48,14 @@ export function exportCsv(
   const delimiter = options.delimiter ?? ",";
   const protectedCells: SanitizedCell[] = [];
 
+  // Headers come from the imported file, so they are untrusted too. They are
+  // reported with rowIndex -1.
   const headerLine = dataset.columns
-    .map((column) => escapeField(column.name, delimiter))
+    .map((column) => {
+      const { value, protectedCell } = sanitizeCell(column.name, -1, column.id, column.name);
+      if (protectedCell) protectedCells.push(protectedCell);
+      return escapeField(value, delimiter);
+    })
     .join(delimiter);
 
   const bodyLines = dataset.rows.map((row, rowIndex) =>

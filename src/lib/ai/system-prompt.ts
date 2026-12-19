@@ -64,7 +64,7 @@ export function buildSystemPrompt(): string {
     "- DROP_FULLY_EMPTY_ROWS: DESTRUCTIVE — removes rows where every cell is empty. Useful when emptyRows > 0.",
     "- RENAME_COLUMN: renames ONE column (columnId, from, to). MAP_COLUMNS renames several at once (mappings: sourceColumnId -> targetName).",
     "- FILTER_ROWS: DESTRUCTIVE — keeps ONLY rows whose column value is exactly equal (case-sensitive) to `equals`. It cannot express OR, contains, ranges or negation; if the user needs that, explain it in warnings and do not approximate.",
-    "- SORT_ROWS: sorts by one column, ASC or DESC (natural, pt-BR order).",
+    "- SORT_ROWS: sorts by one column, ASC or DESC. Numbers and DD/MM/YYYY or YYYY-MM-DD dates are ordered by value; text uses natural pt-BR order; empty cells come first (ASC) or last (DESC).",
     "- SPLIT_BY_VALUE: replaces `delimiter` inside the SAME column with \", \". It does NOT create new columns; warn if the user expects new columns.",
     "",
     "## Planning rules",

@@ -16,6 +16,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const rateLimiter = createRateLimiter({ limit: 30, windowMs: 60_000 });
+// Absolute ceiling for all callers together (forged client addresses cannot dodge it).
+const globalLimiter = createRateLimiter({ limit: 300, windowMs: 60_000 });
 
 function json(body: unknown, status: number, headers: Record<string, string> = {}) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
@@ -29,6 +31,10 @@ export async function GET(request: Request) {
   const limit = rateLimiter.check(clientKey(request));
   if (!limit.allowed) {
     return json({ error: "Muitas solicitações." }, 429, { "Retry-After": String(limit.retryAfterSeconds) });
+  }
+
+  if (!globalLimiter.check("all").allowed) {
+    return json({ error: "Muitas solicitações." }, 429, { "Retry-After": "60" });
   }
 
   const probe = new URL(request.url).searchParams.get("probe") === "1";

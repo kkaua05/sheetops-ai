@@ -11,6 +11,7 @@ import { isValidCpf } from "@/lib/validation/cpf";
 import { isValidCnpj } from "@/lib/validation/cnpj";
 import { isValidPhoneBr } from "@/lib/validation/phone";
 import { isValidDate } from "@/lib/validation/dates";
+import { restoreNumericDocument } from "@/lib/validation/document";
 
 /** Minimum fraction of non-empty values that must match to infer a type. */
 const MATCH_THRESHOLD = 0.8;
@@ -50,7 +51,11 @@ export function inferColumnType(values: CellValue[]): InferredType {
 
   const total = strings.length;
 
-  if (count(isDocument) / total >= MATCH_THRESHOLD) return "document";
+  // Numeric cells may have lost the leading zero of a CPF/CNPJ.
+  const documentLike = nonEmpty.filter(
+    (v) => isDocument(String(v)) || restoreNumericDocument(v) !== null,
+  ).length;
+  if (documentLike / total >= MATCH_THRESHOLD) return "document";
   if (count((s) => isValidEmail(s)) / total >= MATCH_THRESHOLD) return "email";
   if (count((s) => isValidPhoneBr(s)) / total >= MATCH_THRESHOLD) return "phone";
   if (count((s) => isValidDate(s, "DD/MM/YYYY") || isValidDate(s, "YYYY-MM-DD")) / total >= MATCH_THRESHOLD) {

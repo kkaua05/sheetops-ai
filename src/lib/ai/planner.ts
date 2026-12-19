@@ -32,6 +32,7 @@ import type { ZodError } from "zod";
 import { operationPlanSchema, type AiDatasetProfile, type OperationPlanSchema } from "@/schemas/ai-plan";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";
 import { finalizePlan } from "@/lib/ai/finalize-plan";
+import { describeError } from "@/lib/server/safe-log";
 import {
   GROQ_MAX_REPAIR_ATTEMPTS,
   GROQ_MAX_TOKENS,
@@ -329,7 +330,7 @@ export async function generatePlan(
     }
   } catch (error) {
     // Full detail stays in the server log; the client only gets a safe message.
-    console.error("[ai/plan] planning failed:", error);
+    console.error("[ai/plan] planning failed:", describeError(error));
     return toFailure(error);
   }
 }

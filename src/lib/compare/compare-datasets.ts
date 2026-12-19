@@ -140,7 +140,9 @@ export function compareDatasets(
   let onlyInB = 0;
   let changed = 0;
   let identical = 0;
-  const changedByColumn: Record<string, number> = {};
+  // Keyed by column names that come from the file: no prototype, so a column
+  // called "__proto__" or "constructor" is counted like any other.
+  const changedByColumn: Record<string, number> = Object.create(null);
   const differences: ComparisonResult["differences"] = [];
 
   const record = (difference: ComparisonResult["differences"][number]) => {

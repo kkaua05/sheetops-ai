@@ -48,6 +48,17 @@ export function coerceCellValue(value: unknown): CellValue {
   return String(value);
 }
 
+/**
+ * Header names that are special on plain objects. A column called `__proto__`
+ * would be silently swallowed (or worse, rewrite the row's prototype) when
+ * rows are keyed by header, so those names get a visible suffix instead.
+ */
+const RESERVED_HEADERS = new Set(["__proto__", "constructor", "prototype"]);
+
+export function safeHeaderName(header: string): string {
+  return RESERVED_HEADERS.has(header.trim().toLowerCase()) ? `${header}_` : header;
+}
+
 /** Build a stable column id from a header name and index. */
 export function buildColumnId(name: string, index: number): string {
   const slug = name
@@ -89,7 +100,7 @@ export function normalizeDataset(
 
   const usedIds = new Set<string>();
   const columns: DatasetColumn[] = headers.map((name, index) => {
-    let id = buildColumnId(name, index);
+    let id = buildColumnId(name.slice(0, LIMITS.MAX_COLUMN_NAME_LENGTH), index);
     // Guarantee uniqueness even when headers are duplicated.
     while (usedIds.has(id)) {
       id = `${id}_${index}`;
@@ -97,7 +108,8 @@ export function normalizeDataset(
     usedIds.add(id);
     return {
       id,
-      name: name.length > 0 ? name : `Coluna ${index + 1}`,
+      // Very long headers are cut: they bound ids, schemas and the AI payload.
+      name: name.length > 0 ? name.slice(0, LIMITS.MAX_COLUMN_NAME_LENGTH) : `Coluna ${index + 1}`,
       index,
       inferredType: "unknown",
     };
@@ -108,7 +120,8 @@ export function normalizeDataset(
     for (const column of columns) {
       // Look up by the original header: the display name may have been
       // replaced (blank header) and would no longer match the raw key.
-      const rawValue = raw[headers[column.index]] ?? raw[String(column.index)];
+      const key = headers[column.index];
+      const rawValue = Object.hasOwn(raw, key) ? raw[key] : raw[String(column.index)];
       row[column.id] = coerceCellValue(rawValue);
     }
     return row;

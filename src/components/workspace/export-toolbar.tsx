@@ -13,12 +13,14 @@ import type { Dataset } from "@/types/dataset";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { Button, Spinner } from "@/components/ui/primitives";
 import { triggerDownload } from "@/lib/spreadsheet/download";
+import { useToast } from "@/components/ui/toast";
 import { FileSpreadsheet, FileText, Undo2 } from "lucide-react";
 
 type ExportFormat = "xlsx" | "csv";
 
 export function ExportToolbar({ dataset }: { dataset: Dataset }) {
   const { undo, canUndo } = useWorkspace();
+  const { toast } = useToast();
   const [exporting, setExporting] = React.useState<ExportFormat | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -40,6 +42,15 @@ export function ExportToolbar({ dataset }: { dataset: Dataset }) {
           const { exportCsv } = await import("@/lib/spreadsheet/export-csv");
           const result = exportCsv(dataset, { baseName });
           triggerDownload(result.url, result.fileName);
+          // Never alter the user's data silently: say what was neutralized.
+          const protectedCount = result.protectedCells.length;
+          if (protectedCount > 0) {
+            toast({
+              variant: "info",
+              title: `${protectedCount.toLocaleString("pt-BR")} célula(s) protegida(s) contra fórmulas.`,
+              description: "Valores que começam com =, +, - ou @ receberam um apóstrofo (') no início no CSV, para que o Excel não os execute como fórmula. O XLSX não é afetado.",
+            });
+          }
         }
       } catch {
         setError("Não foi possível exportar o arquivo.");
@@ -47,7 +58,7 @@ export function ExportToolbar({ dataset }: { dataset: Dataset }) {
         setExporting(null);
       }
     },
-    [dataset, baseName],
+    [dataset, baseName, toast],
   );
 
   return (

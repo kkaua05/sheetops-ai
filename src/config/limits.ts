@@ -10,11 +10,26 @@ export const LIMITS = {
   /** Maximum accepted file size, in megabytes. */
   MAX_FILE_SIZE_MB: 15,
 
+  /**
+   * Maximum total size an XLSX may have once unzipped. The 15 MB file limit
+   * says nothing about this: a tiny archive can expand to gigabytes.
+   */
+  MAX_XLSX_UNCOMPRESSED_MB: 250,
+
+  /** Maximum number of entries inside an XLSX archive (a real one has dozens). */
+  MAX_XLSX_ENTRIES: 2_000,
+
   /** Maximum number of data rows accepted per file. */
   MAX_ROWS: 50_000,
 
   /** Maximum number of columns accepted per file. */
   MAX_COLUMNS: 100,
+
+  /**
+   * Longest column name kept on import (longer headers are cut). Bounds ids,
+   * schemas and what is sent to the AI.
+   */
+  MAX_COLUMN_NAME_LENGTH: 200,
 
   /** Maximum number of files accepted per multi-file operation (merge). */
   MAX_FILES_PER_OPERATION: 10,

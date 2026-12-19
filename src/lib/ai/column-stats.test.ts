@@ -102,6 +102,13 @@ describe("sanitizeDatasetProfiles - privacy", () => {
     }
   });
 
+  it("never includes the file name, which often carries people or company names", () => {
+    const named = makeDataset([{ id: "c", name: "Nome" }], [{ c: "a" }], { name: "clientes_joao_silva.xlsx" });
+    const [named_profile] = sanitizeDatasetProfiles([{ profile: profileDataset(named), dataset: named }]);
+    expect(JSON.stringify(named_profile)).not.toContain("joao");
+    expect(JSON.stringify(named_profile)).not.toContain(".xlsx");
+  });
+
   it("describes the data through counts only", () => {
     const email = profile.columns.find((c) => c.name === "Email");
     expect(email?.stats?.validEmail).toBe(3);

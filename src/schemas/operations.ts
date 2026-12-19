@@ -9,11 +9,25 @@
 
 import { z } from "zod";
 import { DATE_FORMATS } from "@/types/operations";
+import { LIMITS } from "@/config/limits";
+
+/**
+ * Every string is bounded: these schemas validate untrusted input (model
+ * output, client plans, localStorage), and unbounded strings are a memory and
+ * cost lever.
+ */
+const NAME_MAX = LIMITS.MAX_COLUMN_NAME_LENGTH;
+/** Column ids are `col_<slug>_<index>`: the slug is at most a column name long. */
+const ID_MAX = NAME_MAX + 24;
+const DATASET_ID_MAX = 100;
+const idString = z.string().min(1).max(ID_MAX);
+const nameString = z.string().min(1).max(NAME_MAX);
+const datasetIdString = z.string().min(1).max(DATASET_ID_MAX);
 
 /** A column target referenced by id and name. */
 export const columnTargetSchema = z.object({
-  columnId: z.string().min(1),
-  columnName: z.string().min(1),
+  columnId: idString,
+  columnName: nameString,
 });
 
 /** Case normalization modes. */
@@ -89,29 +103,29 @@ export const dropFullyEmptyRowsSchema = baseOperationSchema.extend({
 
 export const renameColumnSchema = baseOperationSchema.extend({
   type: z.literal("RENAME_COLUMN"),
-  columnId: z.string().min(1),
-  from: z.string().min(1),
-  to: z.string().min(1),
+  columnId: idString,
+  from: nameString,
+  to: nameString,
 });
 
 export const filterRowsSchema = baseOperationSchema.extend({
   type: z.literal("FILTER_ROWS"),
-  columnId: z.string().min(1),
-  columnName: z.string().min(1),
-  equals: z.string(),
+  columnId: idString,
+  columnName: nameString,
+  equals: z.string().max(1_000),
 });
 
 export const sortRowsSchema = baseOperationSchema.extend({
   type: z.literal("SORT_ROWS"),
-  columnId: z.string().min(1),
-  columnName: z.string().min(1),
+  columnId: idString,
+  columnName: nameString,
   direction: sortDirectionSchema,
 });
 
 export const splitByValueSchema = baseOperationSchema.extend({
   type: z.literal("SPLIT_BY_VALUE"),
-  columnId: z.string().min(1),
-  columnName: z.string().min(1),
+  columnId: idString,
+  columnName: nameString,
   delimiter: z.string().min(1).max(10),
 });
 
@@ -120,8 +134,8 @@ export const mapColumnsSchema = baseOperationSchema.extend({
   mappings: z
     .array(
       z.object({
-        sourceColumnId: z.string().min(1),
-        targetName: z.string().min(1),
+        sourceColumnId: idString,
+        targetName: nameString,
       }),
     )
     .min(1)
@@ -130,18 +144,19 @@ export const mapColumnsSchema = baseOperationSchema.extend({
 
 export const mergeDatasetsSchema = baseOperationSchema.extend({
   type: z.literal("MERGE_DATASETS"),
-  datasetIds: z.array(z.string().min(1)).min(2).max(10),
+  datasetIds: z.array(datasetIdString).min(2).max(10),
   columnMappings: z
-    .record(z.string(), z.record(z.string(), z.string()))
+    .record(datasetIdString, z.record(nameString, nameString).refine((m) => Object.keys(m).length <= 100))
+    .refine((m) => Object.keys(m).length <= 10)
     .optional(),
   addSourceColumn: z.boolean(),
 });
 
 export const compareDatasetsSchema = baseOperationSchema.extend({
   type: z.literal("COMPARE_DATASETS"),
-  datasetAId: z.string().min(1),
-  datasetBId: z.string().min(1),
-  keyColumns: z.array(z.string().min(1)).min(1).max(100),
+  datasetAId: datasetIdString,
+  datasetBId: datasetIdString,
+  keyColumns: z.array(nameString).min(1).max(100),
   normalize: z
     .object({
       trim: z.boolean().optional(),
@@ -154,12 +169,12 @@ export const compareDatasetsSchema = baseOperationSchema.extend({
 
 export const reconcileDatasetsSchema = baseOperationSchema.extend({
   type: z.literal("RECONCILE_DATASETS"),
-  datasetAId: z.string().min(1),
-  datasetBId: z.string().min(1),
-  keyColumns: z.array(z.string().min(1)).min(1).max(100),
-  valueColumnA: z.string().min(1).optional(),
-  valueColumnB: z.string().min(1).optional(),
-  toleranceCents: z.number().int().min(0),
+  datasetAId: datasetIdString,
+  datasetBId: datasetIdString,
+  keyColumns: z.array(nameString).min(1).max(100),
+  valueColumnA: nameString.optional(),
+  valueColumnB: nameString.optional(),
+  toleranceCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
 });
 
 /** The discriminated union of all supported operations. */

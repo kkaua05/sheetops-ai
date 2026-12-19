@@ -19,6 +19,22 @@ describe("decodeCsvBuffer", () => {
   });
 });
 
+describe("parseCsv - hostile headers", () => {
+  it("keeps the data of columns named like object internals", () => {
+    const dataset = parseCsv("__proto__,constructor,prototype,ok\nA,B,C,D\n", options);
+    expect(dataset.columns.map((c) => c.name)).toEqual(["__proto___", "constructor_", "prototype_", "ok"]);
+    expect(Object.values(dataset.rows[0])).toEqual(["A", "B", "C", "D"]);
+    // Nothing leaked onto the shared prototype.
+    expect(({} as Record<string, unknown>).A).toBeUndefined();
+    expect(Object.getPrototypeOf(dataset.rows[0])).toBe(Object.prototype);
+  });
+
+  it("stops reading once the row limit is exceeded instead of parsing the whole file", () => {
+    const rows = Array.from({ length: LIMITS.MAX_ROWS + 500 }, (_, i) => `${i},x`).join("\n");
+    expect(() => parseCsv(`id,v\n${rows}`, options)).toThrowError(expect.objectContaining({ code: "TOO_MANY_ROWS" }));
+  });
+});
+
 describe("parseCsv", () => {
   it("auto-detects semicolon delimiters", () => {
     const dataset = parseCsv("Nome;Cidade\nAna;SP\n", options);

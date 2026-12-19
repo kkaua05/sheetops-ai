@@ -25,7 +25,7 @@ npx playwright test -g "imports a CSV"                 # one e2e test
 
 - **`npm run typecheck` fails on a fresh checkout** with `Cannot find name 'LayoutProps'`: `app/layout.tsx` uses Next 16's generated global route types. Run `npx next typegen` (or `next dev`/`next build`) once to generate them.
 - Vitest runs in `jsdom`, only picks up `src/**/*.test.{ts,tsx}`, and uses the `@/` → `src/` alias. Tests are colocated with the module they cover; `src/tests/fixtures.ts` has `makeDataset()` for building datasets.
-- AI planning needs `GROQ_API_KEY` (optional `GROQ_MODEL`, default `openai/gpt-oss-120b`) in `.env.local`, server-side only — never `NEXT_PUBLIC_`. The README mentions a `.env.example`, but none exists and `.env*` is gitignored. Without a key `/api/ai/plan` returns 503 and everything else keeps working. E2E tests never need a key.
+- AI planning needs `GROQ_API_KEY` (optional `GROQ_MODEL`, default `openai/gpt-oss-120b`) in `.env.local`, server-side only — never `NEXT_PUBLIC_`. `.env.example` is the only tracked env file (`.env*` is otherwise gitignored). Node 25+ ships an experimental `localStorage` global that shadows jsdom's; `src/tests/setup.ts` installs an in-memory Storage when that happens. Without a key `/api/ai/plan` returns 503 and everything else keeps working. E2E tests never need a key.
 
 ## Architecture
 
@@ -44,7 +44,7 @@ Dataset + OperationPlan → transformations/engine → ProcessingResult → Work
 - **`Dataset` (`src/types/dataset.ts`) is the only internal representation.** Business logic never touches ExcelJS/PapaParse types. Rows are keyed by **column id** (`col_<slug>_<index>`, built in `normalize-dataset.ts`), never by header name — operations and cell changes reference `columnId`.
 - **`src/config/limits.ts`** holds every size/count limit (file size, rows, columns, undo depth, AI caps). Add limits there rather than inlining numbers.
 - **State** lives in `components/workspace/workspace-context.tsx`: a pure `useReducer` holding an immutable snapshot plus a bounded undo history (`LIMITS.MAX_UNDO_HISTORY`). Keep it pure — side effects inside state updaters double-fire under StrictMode (that used to duplicate undo steps). `addDataset`/`removeDataset`/`applyResult` push history; `setActiveDataset`/`setPlan` do not. A plan belongs to one dataset, so it is cleared when the active dataset changes, a file is added, or the plan is applied. Only the `/workspace` page (`app/workspace/page.tsx`, a single client component with module tabs) mounts the provider.
-- **Hydration**: initial render must be identical on server and client. Never derive initial state from `window`/`IntersectionObserver`/`localStorage` (see `ui/reveal.tsx`, `theme-provider.tsx`); do it in an effect. The e2e "Console health" tests fail on any console error, in light and dark.
+- **Hydration**: initial render must be identical on server and client. Never derive initial state from `window`/`IntersectionObserver`/`localStorage` (see `ui/reveal.tsx`; `theme-provider.tsx` reads `window` in its initializer, so its consumers must be gated like `themeReady` in `workspace/page.tsx`); do it in an effect. The e2e "Console health" tests fail on any console error, in light and dark.
 - **Import keeps text exactly as written** (`coerceCellValue` only turns whitespace-only cells into empty). Trimming on import would make `TRIM_WHITESPACE` a no-op and blind the AI to the most common problem, so comparisons that must ignore stray spaces (reconcile keys, `FILTER_ROWS`, dedupe) trim on their own.
 - **Import errors** are typed (`lib/spreadsheet/errors.ts`, `SpreadsheetError` with a `code`); the UI maps on `code`, not on message text. `parse-xlsx.ts` unwraps formula/rich-text/hyperlink cells and turns dates into `YYYY-MM-DD`; CSV bytes are decoded as UTF-8 with a Windows-1252 fallback.
 
@@ -89,13 +89,22 @@ The AI may only emit operations from a fixed whitelist, and its output is never 
 - `planner.ts` is the only module that talks to the model (`status.ts` also touches `groq-sdk`, for the connectivity probe); model, timeouts, repair budget and token cap come from `src/config/ai.ts`. `generatePlan` accepts an injected `complete` function, which is how tests run it offline.
 - **Repair loop**: an unusable reply (bad JSON, schema violation) is fed back to the model once (`GROQ_MAX_REPAIR_ATTEMPTS`) with the exact problems listed. One deadline (`GROQ_TOTAL_DEADLINE_MS`) covers retries and the repair; keep it below the 75s browser timeout in `ai-planning-panel.tsx`.
 - **`system-prompt.ts` documents what each operation REALLY does** (e.g. `VALIDATE_EMAIL` empties invalid cells, `SPLIT_BY_VALUE` creates no columns). If you change an operation's behavior in `lib/transformations/`, update the prompt too, or the model will promise things the engine doesn't do.
-- **Connectivity**: `GET /api/ai/status[?probe=1]` (`lib/ai/status.ts`) reports whether a key exists and, with `probe`, verifies key + model through a free `models.retrieve` call (cached). The planning panel calls it on mount, shows "IA conectada · modelo X" or how to fix it, and disables generation only when no key exists.
+- **Connectivity**: `GET /api/ai/status[?probe=1]` (`lib/ai/status.ts`) reports whether a key exists and, with `probe`, verifies key + model through a free `models.list` call (cached; `models.retrieve` 404s on ids containing a slash). The planning panel calls it on mount, shows "IA conectada · modelo X" or how to fix it, and disables generation only when no key exists.
 - **Offline protocol tests**: `src/lib/ai/groq-wire.test.ts` points the real SDK at a local fake server via `GROQ_BASE_URL`, covering auth header, request body, retries, repair and error mapping without a key.
 - Never `eval`/`new Function`/execute model text; the model only selects whitelisted operations.
 
 ### Export safety
 
-CSV/XLSX export (`lib/spreadsheet/export-*.ts`) runs cell values through `lib/export/sanitize-formula.ts`, which prefixes cells starting with `=`, `+`, `-`, `@` with `'` and reports each protected cell. Keep new export paths going through it.
+CSV export (`lib/spreadsheet/export-csv.ts`) runs cell values AND column headers through `lib/export/sanitize-formula.ts`, which prefixes values starting with `=`, `+`, `-`, `@`, tab or CR with `'` and reports each protected cell (headers use `rowIndex -1`); `export-toolbar.tsx` tells the user how many were changed. XLSX writes strings as text cells, which Excel never evaluates. Keep new export paths going through it. Download names go through `safeFileName` (`lib/spreadsheet/download.ts`).
+
+### Security layer (public deployment)
+
+Full threat model and pre-launch checklist: `SECURITY.md`. What to keep intact when changing code:
+
+- **CSP**: `src/proxy.ts` sets a per-request nonce + the `lib/security/csp.ts` policy on HTML pages; `app/layout.tsx` is async and reads `x-nonce` (`headers()`) for the inline theme script, so pages render per request. Never add another inline script without the nonce, never add `unsafe-inline`/`unsafe-eval` to `script-src` (dev-only eval is handled in `buildCsp`). `style-src` keeps `unsafe-inline` on purpose (React `style=` attributes). Other headers live in `next.config.ts`; `/api/*` gets `default-src 'none'`. The e2e "Security headers" tests and "Console health" tests catch regressions (CSP violations are console errors).
+- **API routes** (`lib/server/request-guards.ts`, `rate-limit.ts`, `safe-log.ts`): order is origin/`Sec-Fetch-Site` → per-client limit → JSON content type (415) → streamed size cap → schema → global limit (charged only by requests that would reach Groq) → planner. `clientKey` uses platform headers, then the LAST `X-Forwarded-For` entry (the first is client-forged). Errors sent to the client are fixed messages; log with `describeError`, never the raw SDK error.
+- **Untrusted input**: every schema string is bounded (`LIMITS.MAX_COLUMN_NAME_LENGTH`, cut on import); XLSX goes through `spreadsheet/zip-guard.ts` (zip-bomb check) before ExcelJS; header names `__proto__`/`constructor`/`prototype` get a suffix (`safeHeaderName`); maps keyed by column names from files must not use the plain `{}` prototype. The AI payload never contains cell values or the file name.
+- ExcelJS is browser-only and listed in `serverExternalPackages`. `package.json` overrides `uuid`/`unzipper` to patched versions; CI fails on high/critical `npm audit` (remaining moderate advisories are documented in `SECURITY.md`).
 
 ### Domain modules worth knowing
 

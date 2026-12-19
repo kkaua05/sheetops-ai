@@ -18,6 +18,7 @@ const DANGEROUS_PREFIXES = ["=", "+", "-", "@", "\t", "\r"] as const;
 
 /** A cell that was protected during export. */
 export interface SanitizedCell {
+  /** Zero-based data row, or -1 when the protected cell is a column header. */
   rowIndex: number;
   columnId: string;
   columnName: string;

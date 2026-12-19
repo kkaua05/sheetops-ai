@@ -13,6 +13,7 @@
  */
 
 import Groq, { APIConnectionError, APIError, NotFoundError, RateLimitError } from "groq-sdk";
+import { describeError } from "@/lib/server/safe-log";
 import {
   GROQ_PROBE_TIMEOUT_MS,
   GROQ_PROBE_TTL_FAIL_MS,
@@ -139,7 +140,7 @@ export async function getAiStatus(
     }
     ttl = status.reachable ? GROQ_PROBE_TTL_OK_MS : GROQ_PROBE_TTL_FAIL_MS;
   } catch (error) {
-    console.warn("[ai/status] probe failed:", error instanceof Error ? error.message : error);
+    console.warn("[ai/status] probe failed:", describeError(error));
     status = describeProbeFailure(error, model);
     // A rate-limited key is healthy; any other failure should be retried soon.
     ttl = status.reachable ? GROQ_PROBE_TTL_OK_MS : GROQ_PROBE_TTL_FAIL_MS;

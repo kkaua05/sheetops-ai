@@ -7,7 +7,9 @@
 
 import ExcelJS from "exceljs";
 import type { Dataset } from "@/types/dataset";
-import { normalizeDataset, type RawRow } from "./normalize-dataset";
+import { LIMITS } from "@/config/limits";
+import { normalizeDataset, safeHeaderName, type RawRow } from "./normalize-dataset";
+import { assertSafeXlsxArchive } from "./zip-guard";
 import { SpreadsheetError } from "./errors";
 
 export interface XlsxParseOptions {
@@ -71,7 +73,7 @@ const isBlank = (value: unknown): boolean =>
 /** Make header names unique (case-insensitive) so no column overwrites another. */
 function uniqueHeaders(rawHeaders: string[]): string[] {
   const seen = new Map<string, number>();
-  return rawHeaders.map((header) => {
+  return rawHeaders.map(safeHeaderName).map((header) => {
     const key = header.toLowerCase();
     const count = (seen.get(key) ?? 0) + 1;
     seen.set(key, count);
@@ -90,6 +92,9 @@ export async function parseXlsx(
   buffer: ArrayBuffer,
   options: XlsxParseOptions,
 ): Promise<Dataset> {
+  // Before anything is inflated: a tiny archive can hold gigabytes.
+  assertSafeXlsxArchive(buffer);
+
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(buffer);
@@ -109,6 +114,13 @@ export async function parseXlsx(
     throw new SpreadsheetError(
       "EMPTY_FILE",
       "O arquivo XLSX não contém nenhuma planilha.",
+    );
+  }
+
+  if (worksheet.actualRowCount > LIMITS.MAX_ROWS + 1) {
+    throw new SpreadsheetError(
+      "TOO_MANY_ROWS",
+      `O arquivo excede o limite de ${LIMITS.MAX_ROWS.toLocaleString("pt-BR")} linhas.`,
     );
   }
 
@@ -150,7 +162,7 @@ export async function parseXlsx(
   );
 
   const rawRows: RawRow[] = dataRows.map((cells) => {
-    const raw: RawRow = {};
+    const raw: RawRow = Object.create(null) as RawRow;
     headers.forEach((header, index) => {
       raw[header] = cells[index] ?? null;
     });

@@ -46,6 +46,13 @@ export const AI_MAX_REQUEST_BYTES = 512 * 1024;
 /** Requests allowed per client within `AI_RATE_LIMIT_WINDOW_MS`. */
 export const AI_RATE_LIMIT_MAX_REQUESTS = 10;
 
+/**
+ * Ceiling for ALL clients together on one server instance. Per-client limits
+ * can be dodged by a caller that forges its address when no proxy sits in
+ * front, so the paid endpoint also has an absolute budget.
+ */
+export const AI_GLOBAL_RATE_LIMIT_MAX_REQUESTS = 60;
+
 /** Length of the rate-limit window, in milliseconds. */
 export const AI_RATE_LIMIT_WINDOW_MS = 60_000;
 

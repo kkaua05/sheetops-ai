@@ -6,6 +6,7 @@
  */
 
 export type SpreadsheetErrorCode =
+  | "FILE_TOO_LARGE"
   | "TOO_MANY_ROWS"
   | "TOO_MANY_COLUMNS"
   | "INVALID_CSV"

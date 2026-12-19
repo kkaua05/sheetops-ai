@@ -90,6 +90,35 @@ describe("POST /api/ai/plan", () => {
     expect((await POST(request({ prompt: "", datasets: [] }))).status).toBe(400);
   });
 
+  it("rejects browser requests marked as cross-site, even without an Origin header", async () => {
+    const response = await POST(request(validBody, { "sec-fetch-site": "cross-site" }));
+    expect(response.status).toBe(403);
+    expect(generatePlanMock).not.toHaveBeenCalled();
+  });
+
+  it("requires a JSON content type, which keeps HTML forms and text/plain posts out", async () => {
+    for (const type of ["text/plain", "application/x-www-form-urlencoded", ""]) {
+      const response = await POST(request(validBody, { "content-type": type }));
+      expect(response.status).toBe(415);
+    }
+    expect(generatePlanMock).not.toHaveBeenCalled();
+
+    generatePlanMock.mockResolvedValue({ ok: true, plan });
+    const withCharset = await POST(request(validBody, { "content-type": "application/json; charset=utf-8" }));
+    expect(withCharset.status).toBe(200);
+  });
+
+  it("does not echo schema details back on an invalid payload", async () => {
+    const response = await POST(request({ prompt: "", datasets: [] }));
+    expect(await response.json()).toEqual({ error: "Requisição inválida." });
+  });
+
+  it("rejects oversized strings the schema bounds", async () => {
+    const longName = { ...validBody, datasets: [{ ...validBody.datasets[0], columns: [{ ...validBody.datasets[0].columns[0], name: "x".repeat(5_000) }] }] };
+    expect((await POST(request(longName))).status).toBe(400);
+    expect(generatePlanMock).not.toHaveBeenCalled();
+  });
+
   it("rate-limits a client that sends too many requests", async () => {
     generatePlanMock.mockResolvedValue({ ok: true, plan });
     const headers = { "x-forwarded-for": "203.0.113.9" };

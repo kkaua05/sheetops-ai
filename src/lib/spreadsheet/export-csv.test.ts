@@ -37,6 +37,17 @@ describe("exportCsv", () => {
     expect(result.rowCount).toBe(4);
   });
 
+  it("neutralizes formulas in column headers too, reporting them as row -1", async () => {
+    stubObjectUrl();
+    const dataset = makeDataset([{ id: "c", name: '=HYPERLINK("http://x")' }, { id: "d", name: "Nome" }], [{ c: "1", d: "Ana" }]);
+    const result = exportCsv(dataset, { baseName: "x" });
+
+    const text = new TextDecoder().decode(await captured!.arrayBuffer());
+    expect(text.split("\r\n")[0]).toBe(`"'=HYPERLINK(""http://x"")",Nome`);
+    expect(result.protectedCells).toHaveLength(1);
+    expect(result.protectedCells[0]).toMatchObject({ rowIndex: -1, columnId: "c" });
+  });
+
   it("quotes fields containing the delimiter, quotes or line breaks", async () => {
     stubObjectUrl();
     exportCsv(makeDataset([{ id: "c", name: "Texto" }], [{ c: 'a,"b"\nc' }]), { baseName: "x" });

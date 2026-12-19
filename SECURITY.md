@@ -1,0 +1,42 @@
+# Segurança
+
+SheetOps AI processa planilhas **no navegador**. A única rota de servidor que faz trabalho de verdade é `POST /api/ai/plan`, que fala com a Groq (serviço pago). Este documento descreve o modelo de ameaças, as defesas implementadas e o que verificar antes de publicar.
+
+## Como reportar uma vulnerabilidade
+
+Use **GitHub → Security → Report a vulnerability** (aviso privado) neste repositório. Não abra issue pública com detalhes de exploração. Descreva o impacto e como reproduzir; a resposta inicial deve acontecer em poucos dias.
+
+## Modelo de ameaças
+
+| Ameaça | Defesa |
+|---|---|
+| XSS / injeção de script | CSP estrita com nonce por requisição e `strict-dynamic` (`src/proxy.ts`, `lib/security/csp.ts`); sem `eval`; React escapa todo texto; o único `dangerouslySetInnerHTML` é uma constante do próprio código |
+| Clickjacking | `frame-ancestors 'none'` + `X-Frame-Options: DENY` |
+| Uso da cota da Groq por outros sites (CSRF) | Verificação de `Sec-Fetch-Site`/`Origin`, `Content-Type: application/json` obrigatório (415) |
+| Abuso e custo da rota de IA | Limite por cliente e **teto global**, chave de cliente resistente a `X-Forwarded-For` forjado, tabela de limites com tamanho máximo, corpo limitado por streaming (512 KB), prompt ≤ 2000 caracteres, ≤ 20 operações, tokens máximos fixos, prazo total de 55 s |
+| Vazamento de dados para a IA | Só nomes de colunas, tipos e **contagens** saem do navegador. Nenhum valor de célula e **nenhum nome de arquivo**. Teste automatizado garante |
+| Prompt injection | Saída do modelo nunca é executada: só operações da whitelist, validadas por Zod (com limites de tamanho) e por `finalizePlan`; o usuário revisa e desmarca operações antes de aplicar; destrutivas são sinalizadas |
+| Arquivo malicioso (zip bomb) | Antes de abrir um XLSX, o diretório do ZIP é inspecionado: soma descompactada ≤ 250 MB, ≤ 2000 entradas, assinatura ZIP válida; CSV e XLSX têm corte por número de linhas |
+| Cabeçalhos como `__proto__` | Nomes reservados ganham sufixo; linhas e contadores não usam o protótipo de `Object` |
+| Injeção de fórmula (CSV Injection) | Células **e cabeçalhos** que começam com `= + - @ TAB CR` recebem `'` no CSV; o usuário é avisado quantas foram protegidas. XLSX grava texto como texto |
+| Nome de arquivo malicioso no download | `safeFileName` remove separadores de caminho, caracteres de controle e nomes ocultos |
+| Segredos | `GROQ_API_KEY` só é lida no servidor; nunca `NEXT_PUBLIC_`; sem segredos no histórico do git; logs usam `describeError` (sem corpo/cabeçalhos do SDK) |
+| Informação em erros | Respostas de erro são mensagens fixas; detalhes do Zod e do provedor nunca vão ao cliente |
+| Dependências | `npm audit` no CI (falha em high/critical), Dependabot semanal |
+
+Cabeçalhos em todas as respostas: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` (câmera, microfone, geolocalização… desligados), `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, `Strict-Transport-Security`. As rotas `/api/*` respondem com `default-src 'none'` e `Cache-Control: no-store`.
+
+## Checklist antes de publicar
+
+1. **Sirva somente por HTTPS** (o HSTS só vale sobre HTTPS).
+2. Configure `GROQ_API_KEY` como variável **do servidor**. Crie uma chave dedicada à produção e **defina um limite de gasto/cota** no painel da Groq: é a proteção definitiva contra custo.
+3. Atrás de proxy ou CDN: confirme que ele define `X-Forwarded-For` (acrescentando o IP real ao final) ou que a plataforma fornece `x-vercel-forwarded-for`/`cf-connecting-ip`. Sem proxy algum, o cliente escolhe o próprio IP e só o teto global protege.
+4. Em Vercel/serverless cada instância tem seus próprios limites em memória. Se precisar de limite global rígido, use um armazenamento compartilhado (Redis/KV).
+5. Rode `npm audit --omit=dev` e `npm run test:e2e` contra o build de produção.
+
+## Riscos conhecidos e aceitos
+
+- **`style-src 'unsafe-inline'`**: o React renderiza atributos `style=""` (barras de progresso, atrasos de animação) que um nonce não cobre. Estilo inline não executa código.
+- **Avisos moderados do `npm audit`** em `archiver` → `glob` (dependências do ExcelJS). São código de Node que o ExcelJS não usa no navegador (o bundle do navegador do ExcelJS não os inclui) e o ExcelJS está fora do bundle do servidor (`serverExternalPackages`). Sem correção compatível disponível.
+- **Limites em memória** (ver item 4 do checklist).
+- Planilhas muito grandes são processadas na thread principal do navegador; os limites (15 MB, 50 mil linhas, 100 colunas, 250 MB descompactados) existem para manter isso viável.

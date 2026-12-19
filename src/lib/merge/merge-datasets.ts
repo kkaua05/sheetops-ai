@@ -44,7 +44,7 @@ function mapToBase(
     const byMapping = byName
       ? undefined
       : dataset.columns.find(
-          (c) => mapping?.[c.name] !== undefined && nameKey(mapping[c.name]) === nameKey(target.name),
+          (c) => mapping && Object.hasOwn(mapping, c.name) && nameKey(mapping[c.name]) === nameKey(target.name),
         );
     const source = byName ?? byMapping;
     sourceFor.set(target.id, source ? source.id : null);

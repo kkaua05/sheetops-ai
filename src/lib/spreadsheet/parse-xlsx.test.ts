@@ -20,6 +20,19 @@ const valuesOf = (dataset: Awaited<ReturnType<typeof parseXlsx>>, columnName: st
   return dataset.rows.map((row) => row[column.id]);
 };
 
+describe("parseXlsx - hostile headers", () => {
+  it("keeps the data of columns named like object internals", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.addRow(["__proto__", "constructor", "ok"]);
+      ws.addRow(["A", "B", "C"]);
+    });
+    const dataset = await parseXlsx(buffer, options);
+    expect(dataset.columns.map((c) => c.name)).toEqual(["__proto___", "constructor_", "ok"]);
+    expect(Object.values(dataset.rows[0])).toEqual(["A", "B", "C"]);
+  });
+});
+
 describe("parseXlsx - cell values", () => {
   it("reads the cached result of formula cells instead of [object Object]", async () => {
     const buffer = await toBuffer((wb) => {

@@ -33,4 +33,14 @@ describe("createRateLimiter", () => {
     // Only the first hit counts, so the client recovers exactly at t = 1000.
     expect(limiter.check("a", 1_000).allowed).toBe(true);
   });
+
+  it("keeps memory bounded even when every client is still inside its window", () => {
+    const limiter = createRateLimiter({ limit: 1, windowMs: 60_000, maxKeys: 3 });
+    // A caller rotating identifiers: none of them has expired yet.
+    for (let i = 0; i < 100; i++) limiter.check(`ip-${i}`, 0);
+
+    // The oldest entries were evicted, the newest are still limited.
+    expect(limiter.check("ip-99", 1).allowed).toBe(false);
+    expect(limiter.check("ip-0", 1).allowed).toBe(true);
+  });
 });

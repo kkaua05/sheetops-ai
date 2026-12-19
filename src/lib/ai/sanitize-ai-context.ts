@@ -13,6 +13,9 @@ import type { AiDatasetProfile } from "@/schemas/ai-plan";
 import { LIMITS } from "@/config/limits";
 import { computeColumnStats, computeRowStats, sampleRows } from "@/lib/ai/column-stats";
 
+/** Neutral label standing in for the real file name. */
+export const AI_DATASET_LABEL = "planilha";
+
 /**
  * Build a minimized, sanitized dataset profile for the AI.
  *
@@ -42,7 +45,8 @@ export function sanitizeDatasetProfile(
 
   return {
     datasetId: profile.datasetId,
-    name: dataset.name,
+    // The file name is never sent: it often carries people or company names.
+    name: AI_DATASET_LABEL,
     rowCount: profile.rowCount,
     columnCount: profile.columnCount,
     sampleSize: rows.length,

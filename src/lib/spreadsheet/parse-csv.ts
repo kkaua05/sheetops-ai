@@ -7,7 +7,8 @@
 
 import Papa from "papaparse";
 import type { Dataset } from "@/types/dataset";
-import { normalizeDataset, type RawRow } from "./normalize-dataset";
+import { LIMITS } from "@/config/limits";
+import { normalizeDataset, safeHeaderName, type RawRow } from "./normalize-dataset";
 import { SpreadsheetError } from "./errors";
 
 export interface CsvParseOptions {
@@ -29,7 +30,10 @@ export function parseCsv(text: string, options: CsvParseOptions): Dataset {
     header: options.hasHeader,
     skipEmptyLines: "greedy",
     delimiter: options.delimiter,
-    transformHeader: (header) => header.trim(),
+    transformHeader: (header) => safeHeaderName(header.trim()),
+    // Stop reading once the row limit is clearly exceeded (one extra row is
+    // enough for normalizeDataset to report it): no need to parse the rest.
+    preview: options.hasHeader ? LIMITS.MAX_ROWS + 1 : LIMITS.MAX_ROWS + 2,
   });
 
   if (result.errors.length > 0) {

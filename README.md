@@ -198,9 +198,8 @@ npm run test:e2e
 
 Estado atual validado:
 
-- **364 testes unitários aprovados** em 48 arquivos.
-- **23 testes E2E aprovados** com Playwright (inclui verificação de erros de hidratação/console nos temas claro e escuro).
-- Build de produção verificado com Next.js 16.3.5.
+- **Testes unitários** (Vitest) e **testes E2E** (Playwright, incluindo cabeçalhos de segurança, CSP e erros de hidratação/console nos temas claro e escuro) executados no CI a cada push.
+- Build de produção verificado com Next.js 16.5.
 - TypeScript strict e ESLint aprovados.
 
 ## Segurança e privacidade
@@ -211,7 +210,11 @@ Estado atual validado:
 - A chave do Groq é acessada apenas por código server-side.
 - Planos de operações são validados por schema antes da execução.
 - Valores exportados para CSV são protegidos contra injeção de fórmulas.
-- Tamanho de arquivo e dimensões do dataset são limitados antes do processamento.
+- Tamanho de arquivo, dimensões do dataset e tamanho descompactado do XLSX são limitados antes do processamento (proteção contra zip bomb).
+- CSP estrita com nonce, cabeçalhos de segurança, verificação de origem, limite de requisições por cliente e global na rota de IA.
+- O nome do arquivo nunca é enviado à IA.
+
+O modelo de ameaças completo, o checklist de publicação e os riscos aceitos estão em [SECURITY.md](SECURITY.md).
 
 ## Deploy
 

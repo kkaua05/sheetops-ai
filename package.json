@@ -2,6 +2,9 @@
   "name": "sheetops-ai",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=20.9.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -29,7 +32,7 @@
     "exceljs": "^4.4.0",
     "groq-sdk": "^1.6.0",
     "lucide-react": "^1.45.0",
-    "next": "16.3.5",
+    "next": "^16.5.3",
     "papaparse": "^5.7.0",
     "react": "19.2.8",
     "react-dom": "19.2.8",
@@ -47,10 +50,14 @@
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^5.2.0",
     "eslint": "^9",
-    "eslint-config-next": "16.3.5",
+    "eslint-config-next": "^16.5.3",
     "jsdom": "^30.0.1",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vitest": "^3.2.7"
+  },
+  "overrides": {
+    "uuid": "^11.1.1",
+    "unzipper": "^0.12.5"
   }
 }

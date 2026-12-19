@@ -18,13 +18,15 @@ export interface RateLimiter {
 }
 
 /** Upper bound on tracked clients, so the map cannot grow without limit. */
-const MAX_TRACKED_KEYS = 5_000;
+export const MAX_TRACKED_KEYS = 5_000;
 
 export function createRateLimiter(options: {
   limit: number;
   windowMs: number;
+  /** Override of `MAX_TRACKED_KEYS` (tests). */
+  maxKeys?: number;
 }): RateLimiter {
-  const { limit, windowMs } = options;
+  const { limit, windowMs, maxKeys = MAX_TRACKED_KEYS } = options;
   const hits = new Map<string, number[]>();
 
   function prune(now: number) {
@@ -35,9 +37,22 @@ export function createRateLimiter(options: {
     }
   }
 
+  /**
+   * Make room for one more client. Expired entries go first; if every tracked
+   * client is still inside its window (an attacker rotating identifiers), the
+   * least recently inserted ones are evicted, so memory stays bounded.
+   */
+  function makeRoom(now: number) {
+    prune(now);
+    for (const key of hits.keys()) {
+      if (hits.size < maxKeys) break;
+      hits.delete(key);
+    }
+  }
+
   return {
     check(key, now = Date.now()) {
-      if (hits.size >= MAX_TRACKED_KEYS) prune(now);
+      if (!hits.has(key) && hits.size >= maxKeys) makeRoom(now);
 
       const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
       if (recent.length >= limit) {

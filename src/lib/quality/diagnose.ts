@@ -23,6 +23,7 @@ import { isValidCpf } from "@/lib/validation/cpf";
 import { isValidCnpj } from "@/lib/validation/cnpj";
 import { isValidPhoneBr } from "@/lib/validation/phone";
 import { parseDate } from "@/lib/validation/dates";
+import { restoreNumericDocument } from "@/lib/validation/document";
 
 export interface FixSuggestion {
   /** Stable identifier, e.g. `phone`. One fix per kind per dataset. */
@@ -106,10 +107,15 @@ function measure(
  * Cells of a column whose text satisfies `predicate`. Integer numbers count as
  * their digit string, since phones and documents are often stored as numbers.
  */
-function countStrings(dataset: Dataset, column: DatasetColumn, predicate: (text: string) => boolean): number {
+function countStrings(
+  dataset: Dataset,
+  column: DatasetColumn,
+  predicate: (text: string) => boolean,
+  textOf: (value: unknown) => string | null = toText,
+): number {
   let count = 0;
   for (const row of dataset.rows) {
-    const text = toText(row[column.id]);
+    const text = textOf(row[column.id]);
     if (text !== null && predicate(text)) count += 1;
   }
   return count;
@@ -119,11 +125,12 @@ function columnsWith(
   dataset: Dataset,
   columns: DatasetColumn[],
   predicate: (text: string) => boolean,
+  textOf?: (value: unknown) => string | null,
 ): { columns: DatasetColumn[]; count: number } {
   const affected: DatasetColumn[] = [];
   let count = 0;
   for (const column of columns) {
-    const found = countStrings(dataset, column, predicate);
+    const found = countStrings(dataset, column, predicate, textOf);
     if (found > 0) {
       affected.push(column);
       count += found;
@@ -310,6 +317,8 @@ export function diagnoseDataset(dataset: Dataset, profile: DatasetProfile): Qual
     dataset,
     ofType("document"),
     (text) => text.trim() !== "" && !isValidCpf(text) && !isValidCnpj(text),
+    // A number that only lacks its leading zeros is a valid document (and gets fixed).
+    (value) => restoreNumericDocument(value) ?? toText(value),
   );
   if (invalidDocs.count > 0) {
     attention.push({

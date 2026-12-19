@@ -6,7 +6,7 @@
  * validation, rename, drop-empty-rows, filter, sort, and split.
  */
 
-import type { Dataset, DataRow } from "@/types/dataset";
+import type { CellValue, Dataset, DataRow } from "@/types/dataset";
 import type {
   Operation,
   TrimWhitespaceOperation,
@@ -26,6 +26,8 @@ import { isEmptyValue, cellToKey, toText } from "@/lib/utils";
 import { normalizeCpf } from "@/lib/validation/cpf";
 import { normalizeCnpj } from "@/lib/validation/cnpj";
 import { isValidEmail } from "@/lib/validation/email";
+import { parseDate } from "@/lib/validation/dates";
+import { restoreNumericDocument } from "@/lib/validation/document";
 
 /** Build a new dataset with the same identity but new rows/columns. */
 function withRows(dataset: Dataset, rows: DataRow[]): Dataset {
@@ -148,8 +150,9 @@ function applyDocument(dataset: Dataset, op: NormalizeDocumentOperation) {
     const next = { ...row };
     for (const col of op.columns) {
       const value = row[col.columnId];
-      // Documents are often stored as numbers in spreadsheets.
-      const text = toText(value);
+      // Documents are often stored as numbers in spreadsheets, which drops
+      // leading zeros (a CPF starting with 0 becomes 10 digits): restore them.
+      const text = restoreNumericDocument(value) ?? toText(value);
       if (text === null) continue;
       const digits = text.replace(/\D/g, "");
       let normalized: string | null = null;
@@ -277,14 +280,41 @@ function applyFilterRows(dataset: Dataset, op: FilterRowsOperation) {
   return { dataset: withRows(dataset, rows), changes: [] };
 }
 
+/** One collator for the whole sort: building it per comparison is ~100x slower. */
+const SORT_COLLATOR = new Intl.Collator("pt-BR", { numeric: true });
+
+const PLAIN_NUMBER = /^-?\d+(?:[.,]\d+)?$/;
+
+/**
+ * Sort key of a cell. Empty cells come first, then numbers and dates (compared
+ * by value, so "-10" < "-5" < "2,5" < "10" and 31/01/2024 < 01/02/2024),
+ * then text (natural pt-BR order).
+ */
+type SortKey = { rank: 0; } | { rank: 1; value: number } | { rank: 2; text: string };
+
+function sortKeyOf(value: CellValue): SortKey {
+  if (isEmptyValue(value)) return { rank: 0 };
+  if (typeof value === "number") return { rank: 1, value };
+  const text = cellToKey(value).trim();
+  if (PLAIN_NUMBER.test(text)) return { rank: 1, value: Number(text.replace(",", ".")) };
+  const date = parseDate(text, "DD/MM/YYYY") ?? parseDate(text, "YYYY-MM-DD");
+  if (date) return { rank: 1, value: date.year * 10_000 + date.month * 100 + date.day };
+  return { rank: 2, text };
+}
+
+function compareKeys(a: SortKey, b: SortKey): number {
+  if (a.rank !== b.rank) return a.rank - b.rank;
+  if (a.rank === 1 && b.rank === 1) return a.value - b.value;
+  if (a.rank === 2 && b.rank === 2) return SORT_COLLATOR.compare(a.text, b.text);
+  return 0;
+}
+
 function applySortRows(dataset: Dataset, op: SortRowsOperation) {
-  const rows = [...dataset.rows].sort((a, b) => {
-    const av = cellToKey(a[op.columnId]);
-    const bv = cellToKey(b[op.columnId]);
-    const cmp = av.localeCompare(bv, "pt-BR", { numeric: true });
-    return op.direction === "ASC" ? cmp : -cmp;
-  });
-  return { dataset: withRows(dataset, rows), changes: [] };
+  const direction = op.direction === "ASC" ? 1 : -1;
+  // Keys are computed once per row (decorate-sort-undecorate), not per comparison.
+  const decorated = dataset.rows.map((row) => ({ row, key: sortKeyOf(row[op.columnId]) }));
+  decorated.sort((x, y) => direction * compareKeys(x.key, y.key));
+  return { dataset: withRows(dataset, decorated.map((entry) => entry.row)), changes: [] };
 }
 
 function applySplitByValue(dataset: Dataset, op: SplitByValueOperation) {
