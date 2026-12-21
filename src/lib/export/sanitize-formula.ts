@@ -29,11 +29,44 @@ export interface SanitizedCell {
 }
 
 /**
+ * A signed number written the usual ways: `-50`, `-50.00`, `+10`, `-1.234,56`,
+ * `-1,234.56`. Digits and (at most) one decimal and one thousands separator
+ * style: no letters, operators, parentheses or references, so there is nothing
+ * a spreadsheet could execute. Amounts such as "-149.90" are ordinary data and
+ * must survive an export unchanged.
+ */
+const SIGNED_NUMBER = /^[+-](?:\d{1,3}(?:[.,]\d{3})+|\d+)(?:[.,]\d+)?$/;
+
+/**
+ * An international phone number: a leading `+`, then only digits and the usual
+ * separators (space, parentheses, dot, hyphen), with at least 8 digits. A
+ * formatted "+55 (11) 99999-9999" is data, not a formula; short arithmetic such
+ * as "+1+1" or "+1-1" does not qualify and stays protected.
+ */
+const INTERNATIONAL_PHONE = /^\+[\d\s().-]+$/;
+const MIN_PHONE_DIGITS = 8;
+
+/**
+ * Whether a value that starts with `+` or `-` is just a number or a phone
+ * number. Values starting with `=`, `@`, tab or CR are never literals: those
+ * are always protected.
+ */
+function isNumericOrPhoneLiteral(value: string): boolean {
+  if (SIGNED_NUMBER.test(value)) return true;
+  return INTERNATIONAL_PHONE.test(value) && value.replace(/\D/g, "").length >= MIN_PHONE_DIGITS;
+}
+
+/**
  * Determine whether a string value requires formula-injection protection.
+ *
+ * Any value starting with `=`, `+`, `-`, `@`, tab or CR is a risk, except
+ * plain signed numbers and phone numbers (see above): quoting those would
+ * silently turn "-50.00" into the text "'-50.00" in the exported file.
  */
 export function isFormulaInjectionRisk(value: string): boolean {
   if (value.length === 0) return false;
-  return DANGEROUS_PREFIXES.some((prefix) => value.startsWith(prefix));
+  if (!DANGEROUS_PREFIXES.some((prefix) => value.startsWith(prefix))) return false;
+  return !isNumericOrPhoneLiteral(value);
 }
 
 /**

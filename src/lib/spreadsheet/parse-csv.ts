@@ -16,8 +16,15 @@ export interface CsvParseOptions {
   fileSizeBytes: number;
   /** Explicit delimiter; when omitted, PapaParse auto-detects. */
   delimiter?: string;
+  /**
+   * Whether the first line holds the column names. When false, every line is
+   * data and the columns are named "Coluna 1", "Coluna 2", ...
+   */
   hasHeader: boolean;
 }
+
+/** Name given to a column that has no header of its own. */
+export const genericColumnName = (index: number): string => `Coluna ${index + 1}`;
 
 /**
  * Parse CSV text into a normalized Dataset.
@@ -33,6 +40,7 @@ export function parseCsv(text: string, options: CsvParseOptions): Dataset {
     transformHeader: (header) => safeHeaderName(header.trim()),
     // Stop reading once the row limit is clearly exceeded (one extra row is
     // enough for normalizeDataset to report it): no need to parse the rest.
+    // (`preview` counts data rows only when a header line is present.)
     preview: options.hasHeader ? LIMITS.MAX_ROWS + 1 : LIMITS.MAX_ROWS + 2,
   });
 
@@ -41,21 +49,44 @@ export function parseCsv(text: string, options: CsvParseOptions): Dataset {
     // failing the whole import.
     const first = result.errors[0];
     if (first && first.type === "Quotes") {
-      throw new SpreadsheetError(
-        "INVALID_CSV",
-        `Erro de aspas no CSV na linha ${(first.row ?? 0) + 2}: ${first.message}`,
-      );
+      // `row` is the data row index; with a header line the file line is one more.
+      const line = (first.row ?? 0) + (options.hasHeader ? 2 : 1);
+      throw new SpreadsheetError("INVALID_CSV", `Erro de aspas no CSV na linha ${line}: ${first.message}`);
     }
   }
 
-  const rawRows = result.data as RawRow[];
-  const headers = result.meta.fields ?? [];
+  let rawRows: RawRow[];
+  let headers: string[];
+
+  if (options.hasHeader) {
+    rawRows = result.data as RawRow[];
+    headers = result.meta.fields ?? [];
+  } else {
+    // Without a header line PapaParse returns plain arrays: name the columns
+    // after the widest line and key every row by those names.
+    const lines = result.data as unknown as unknown[][];
+    let width = 0;
+    for (const line of lines) width = Math.max(width, line.length);
+    if (width > LIMITS.MAX_COLUMNS) {
+      throw new SpreadsheetError(
+        "TOO_MANY_COLUMNS",
+        `O arquivo excede o limite de ${LIMITS.MAX_COLUMNS} colunas.`,
+      );
+    }
+    headers = Array.from({ length: width }, (_, index) => genericColumnName(index));
+    rawRows = lines.map((line) => {
+      const raw: RawRow = Object.create(null) as RawRow;
+      headers.forEach((header, index) => {
+        raw[header] = line[index] ?? null;
+      });
+      return raw;
+    });
+  }
 
   if (headers.length === 0) {
-    throw new SpreadsheetError(
-      "NO_HEADER",
-      "O arquivo CSV não possui linha de cabeçalho.",
-    );
+    throw options.hasHeader
+      ? new SpreadsheetError("NO_HEADER", "O arquivo CSV não possui linha de cabeçalho.")
+      : new SpreadsheetError("EMPTY_FILE", "O arquivo não contém linhas de dados.");
   }
 
   return normalizeDataset(rawRows, headers, {

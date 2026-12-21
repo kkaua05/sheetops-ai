@@ -13,11 +13,19 @@ import * as React from "react";
 import { Upload } from "lucide-react";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { useFileParser, type FileError, type ParseStatus } from "@/components/workspace/use-file-parser";
+import { HeaderChoiceDialog, type HeaderQuestion } from "@/components/workspace/header-choice-dialog";
 import { useToast } from "@/components/ui/toast";
 import { LIMITS } from "@/config/limits";
 import { SAMPLE_FILE_NAME, sampleCsvBuffer } from "@/lib/samples/sample-csv";
+import { headerLooksLikeData } from "@/lib/spreadsheet/header-detection";
 
 interface ImportContextValue {
+  /**
+   * Whether the first row of the next imports holds the column names. Turn it
+   * off for files that start straight with records.
+   */
+  firstRowIsHeader: boolean;
+  setFirstRowIsHeader: (value: boolean) => void;
   /** Open the system file picker. */
   openPicker: () => void;
   importFiles: (files: FileList | File[]) => Promise<void>;
@@ -40,11 +48,51 @@ export function ImportProvider({ children }: { children: React.ReactNode }) {
   const { status, error, parseFile, reset } = useFileParser();
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = React.useState(false);
+  const [firstRowIsHeader, setFirstRowIsHeader] = React.useState(true);
+
+  // "Is this first row really a header?" is asked at most one file at a time:
+  // the pending answer lives in a ref so the import loop can simply await it.
+  const [headerQuestion, setHeaderQuestion] = React.useState<HeaderQuestion | null>(null);
+  const pendingAnswer = React.useRef<((useFirstRowAsData: boolean) => void) | null>(null);
+
+  const askAboutHeader = React.useCallback(
+    (question: HeaderQuestion) =>
+      new Promise<boolean>((resolve) => {
+        pendingAnswer.current = resolve;
+        setHeaderQuestion(question);
+      }),
+    [],
+  );
+
+  const answerHeaderQuestion = React.useCallback((useFirstRowAsData: boolean) => {
+    const resolve = pendingAnswer.current;
+    pendingAnswer.current = null;
+    setHeaderQuestion(null);
+    resolve?.(useFirstRowAsData);
+  }, []);
+
+  // Never leave an import loop waiting for a dialog that no longer exists.
+  React.useEffect(
+    () => () => {
+      pendingAnswer.current?.(false);
+      pendingAnswer.current = null;
+    },
+    [],
+  );
 
   const importFiles = React.useCallback(
     async (files: FileList | File[]) => {
       const list = Array.from(files);
       if (list.length === 0) return;
+
+      if (pendingAnswer.current) {
+        toast({
+          variant: "info",
+          title: "Responda à pergunta pendente primeiro.",
+          description: "Há um arquivo aguardando a sua escolha sobre o cabeçalho.",
+        });
+        return;
+      }
 
       // Several files can be dropped at once (needed for merge/compare).
       const accepted = list.slice(0, LIMITS.MAX_FILES_PER_OPERATION);
@@ -57,17 +105,30 @@ export function ImportProvider({ children }: { children: React.ReactNode }) {
       }
 
       for (const file of accepted) {
-        const dataset = await parseFile(file);
+        let dataset = await parseFile(file, { hasHeader: firstRowIsHeader });
         if (!dataset) continue;
+
+        // The user said the first row is a header, but it looks like a record
+        // (e-mail, CPF, phone, dates...): ask before it becomes column names.
+        if (firstRowIsHeader) {
+          const { suspicious, examples } = headerLooksLikeData(dataset.columns.map((column) => column.name));
+          if (suspicious && (await askAboutHeader({ fileName: file.name, examples }))) {
+            dataset = await parseFile(file, { hasHeader: false });
+            if (!dataset) continue;
+          }
+        }
+
         addDataset(dataset);
         toast({
           variant: "success",
           title: "Arquivo importado com sucesso.",
-          description: `${dataset.name} · ${dataset.rows.length.toLocaleString("pt-BR")} linhas`,
+          description: `${dataset.name} · ${dataset.rows.length.toLocaleString("pt-BR")} linhas${
+            dataset.metadata.hasHeader ? "" : " · sem cabeçalho"
+          }`,
         });
       }
     },
-    [parseFile, addDataset, toast],
+    [parseFile, addDataset, toast, firstRowIsHeader, askAboutHeader],
   );
 
   const openPicker = React.useCallback(() => {
@@ -132,6 +193,8 @@ export function ImportProvider({ children }: { children: React.ReactNode }) {
 
   const value = React.useMemo<ImportContextValue>(
     () => ({
+      firstRowIsHeader,
+      setFirstRowIsHeader,
       openPicker,
       importFiles,
       loadSample,
@@ -140,7 +203,7 @@ export function ImportProvider({ children }: { children: React.ReactNode }) {
       busy: status === "reading" || status === "parsing",
       dragging,
     }),
-    [openPicker, importFiles, loadSample, status, error, dragging],
+    [firstRowIsHeader, openPicker, importFiles, loadSample, status, error, dragging],
   );
 
   return (
@@ -159,6 +222,7 @@ export function ImportProvider({ children }: { children: React.ReactNode }) {
         }}
       />
       {children}
+      <HeaderChoiceDialog question={headerQuestion} onAnswer={answerHeaderQuestion} />
       {dragging && (
         <div
           className="pointer-events-none fixed inset-0 z-[60] flex items-center justify-center bg-background/80 backdrop-blur-sm"

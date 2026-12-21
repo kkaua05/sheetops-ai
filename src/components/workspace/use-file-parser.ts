@@ -36,6 +36,11 @@ export interface FileError {
 
 export type ParseStatus = "idle" | "reading" | "parsing" | "done" | "error";
 
+export interface ParseFileOptions {
+  /** Whether the first row holds the column names (default true). */
+  hasHeader?: boolean;
+}
+
 function extensionOf(name: string): string {
   const dot = name.lastIndexOf(".");
   return dot === -1 ? "" : name.slice(dot).toLowerCase();
@@ -80,7 +85,7 @@ export function useFileParser() {
   const [status, setStatus] = React.useState<ParseStatus>("idle");
   const [error, setError] = React.useState<FileError | null>(null);
 
-  const parseFile = React.useCallback(async (file: File): Promise<Dataset | null> => {
+  const parseFile = React.useCallback(async (file: File, options: ParseFileOptions = {}): Promise<Dataset | null> => {
     const validationError = validateFile(file);
     if (validationError) {
       setError(validationError);
@@ -103,6 +108,7 @@ export function useFileParser() {
         fileName: file.name,
         fileSizeBytes: file.size,
         kind,
+        hasHeader: options.hasHeader ?? true,
       });
       if (!response.ok) {
         setError(response.error);

@@ -25,6 +25,7 @@ import Groq, {
   APIConnectionTimeoutError,
   APIError,
   APIUserAbortError,
+  BadRequestError,
   NotFoundError,
   RateLimitError,
 } from "groq-sdk";
@@ -229,6 +230,35 @@ export function parsePlanContent(content: string): OperationPlanSchema {
   return result.data;
 }
 
+/** Longest rejected generation fed back to the model (it is only a hint). */
+const MAX_FAILED_GENERATION_CHARS = 6_000;
+
+/** Read `key` from an SDK error body, wrapped (`{ error: { key } }`) or not. */
+function bodyField(body: unknown, key: string): unknown {
+  if (body === null || typeof body !== "object") return undefined;
+  const record = body as Record<string, unknown>;
+  if (record[key] !== undefined) return record[key];
+  const inner = record.error;
+  if (inner !== null && typeof inner === "object") return (inner as Record<string, unknown>)[key];
+  return undefined;
+}
+
+/**
+ * In JSON mode Groq validates the model's output itself. When the model emits
+ * something that is not valid JSON it does not return a completion: it answers
+ * HTTP 400 with `code: "json_validate_failed"` and the rejected text in
+ * `failed_generation`. That is a model slip, not a client error, so it is
+ * handled like any other unusable reply (one repair round) instead of surfacing
+ * as a generic failure. Returns the rejected text ("" when not provided), or
+ * null for every other error.
+ */
+export function rejectedGeneration(error: unknown): string | null {
+  if (!(error instanceof BadRequestError)) return null;
+  if (bodyField(error.error, "code") !== "json_validate_failed") return null;
+  const failed = bodyField(error.error, "failed_generation");
+  return typeof failed === "string" ? failed.slice(0, MAX_FAILED_GENERATION_CHARS) : "";
+}
+
 type Failure = Extract<PlanResult, { ok: false }>;
 
 /** Translate a provider/parsing failure into a safe, actionable message. */
@@ -304,7 +334,20 @@ export async function generatePlan(
 
   try {
     for (let attempt = 0; ; attempt++) {
-      const completion = await complete(messages.slice(), signal);
+      let completion: CompletionLike;
+      try {
+        completion = await complete(messages.slice(), signal);
+      } catch (error) {
+        const rejected = rejectedGeneration(error);
+        if (rejected === null) throw error;
+        // The provider refused the model's output as invalid JSON.
+        const problem = new AiResponseError("The reply was not valid JSON (the provider rejected it as malformed).");
+        if (attempt >= GROQ_MAX_REPAIR_ATTEMPTS) throw problem;
+        console.warn("[ai/plan] provider rejected the reply as invalid JSON, asking the model to fix it");
+        if (rejected.length > 0) messages.push({ role: "assistant", content: rejected });
+        messages.push({ role: "user", content: buildRepairMessage(problem.message) });
+        continue;
+      }
       const choice = completion.choices[0];
 
       if (choice?.finish_reason === "length") {

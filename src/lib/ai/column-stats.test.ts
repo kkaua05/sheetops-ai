@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { computeColumnStats, computeRowStats, sampleRows } from "./column-stats";
-import { sanitizeDatasetProfiles } from "./sanitize-ai-context";
+import { AiPrivacyError, sanitizeDatasetProfiles } from "./sanitize-ai-context";
 import { profileDataset } from "@/lib/profiler/profile-dataset";
 import { aiPlanRequestSchema } from "@/schemas/ai-plan";
 import { makeDataset } from "@/tests/fixtures";
@@ -116,6 +116,41 @@ describe("sanitizeDatasetProfiles - privacy", () => {
     expect(nome?.stats?.edgeWhitespace).toBe(1);
     expect(profile.sampleSize).toBe(3);
     expect(profile.duplicateRows).toBe(0);
+  });
+
+  it("refuses to describe a file whose 'column names' are really a data row", () => {
+    // A headerless file: the first record became the header.
+    const headerless = makeDataset(
+      [
+        { id: "col_maria_0", name: "Maria Segredo" },
+        { id: "col_email_1", name: "segredo@example.com" },
+        { id: "col_cpf_2", name: "529.982.247-25" },
+      ],
+      [{ col_maria_0: "Ana", col_email_1: "ana@example.com", col_cpf_2: "111.444.777-35" }],
+    );
+    const attempt = () => sanitizeDatasetProfiles([{ profile: profileDataset(headerless), dataset: headerless }]);
+
+    expect(attempt).toThrowError(AiPrivacyError);
+    // The message explains the fix and never repeats what it is protecting.
+    try {
+      attempt();
+    } catch (error) {
+      const message = (error as Error).message;
+      expect(message).toContain("Primeira linha é cabeçalho");
+      for (const secret of ["segredo@example.com", "529.982.247-25", "Maria Segredo"]) {
+        expect(message).not.toContain(secret);
+      }
+      expect((error as AiPrivacyError).columnCount).toBe(2);
+    }
+  });
+
+  it("still accepts ordinary headers, including ones that mention e-mail, CPF and phone", () => {
+    expect(() => sanitizeDatasetProfiles([{ profile: profileDataset(dataset), dataset }])).not.toThrow();
+  });
+
+  it("makes the request schema refuse such a column name too (server side)", () => {
+    const withLeak = { ...profile, columns: [{ ...profile.columns[0], name: "segredo@example.com" }] };
+    expect(aiPlanRequestSchema.safeParse({ prompt: "x", datasets: [withLeak] }).success).toBe(false);
   });
 
   it("produces a profile the request schema accepts", () => {

@@ -10,6 +10,7 @@
 
 import * as React from "react";
 import { useImport } from "@/components/workspace/import-context";
+import { HeaderOption } from "@/components/workspace/header-option";
 import type { FileError } from "@/components/workspace/use-file-parser";
 import { Button, Card, Spinner } from "@/components/ui/primitives";
 import { AlertCircle, FileSpreadsheet, Sparkles, Upload } from "lucide-react";
@@ -97,16 +98,19 @@ export function FileUpload() {
       </div>
 
       {!busy && (
-        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-4 py-4 text-sm text-muted-foreground">
-          <span>Quer só experimentar?</span>
-          <button
-            type="button"
-            onClick={() => void loadSample()}
-            className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
-          >
-            <Sparkles className="size-3.5" aria-hidden="true" />
-            Usar planilha de exemplo
-          </button>
+        <div className="flex flex-col items-center gap-2 px-4 py-4 text-sm text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+            <span>Quer só experimentar?</span>
+            <button
+              type="button"
+              onClick={() => void loadSample()}
+              className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
+            >
+              <Sparkles className="size-3.5" aria-hidden="true" />
+              Usar planilha de exemplo
+            </button>
+          </div>
+          <HeaderOption />
         </div>
       )}
 

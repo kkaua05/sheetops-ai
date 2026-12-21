@@ -37,6 +37,26 @@ describe("exportCsv", () => {
     expect(result.rowCount).toBe(4);
   });
 
+  it("keeps negative amounts and +country-code phones intact (no quote, not reported)", async () => {
+    stubObjectUrl();
+    const dataset = makeDataset(
+      [{ id: "v", name: "Valor" }, { id: "t", name: "Telefone" }],
+      [
+        { v: "-149.90", t: "+55 (11) 99999-8888" },
+        { v: "-1.234,56", t: "+5511999998888" },
+        { v: "-2+3", t: "+1+1" },
+      ],
+    );
+    const result = exportCsv(dataset, { baseName: "x" });
+
+    const lines = new TextDecoder().decode(await captured!.arrayBuffer()).replace(/^\uFEFF/, "").split("\r\n");
+    expect(lines[1]).toBe("-149.90,+55 (11) 99999-8888");
+    expect(lines[2]).toBe('"-1.234,56",+5511999998888');
+    // Real arithmetic is still neutralized, and only that is reported.
+    expect(lines[3]).toBe("'-2+3,'+1+1");
+    expect(result.protectedCells.map((cell) => cell.original)).toEqual(["-2+3", "+1+1"]);
+  });
+
   it("neutralizes formulas in column headers too, reporting them as row -1", async () => {
     stubObjectUrl();
     const dataset = makeDataset([{ id: "c", name: '=HYPERLINK("http://x")' }, { id: "d", name: "Nome" }], [{ c: "1", d: "Ana" }]);

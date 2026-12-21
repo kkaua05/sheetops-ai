@@ -15,7 +15,7 @@ import type { Dataset } from "@/types/dataset";
 import type { Operation, OperationPlan } from "@/types/operations";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { getProfile } from "@/lib/quality/analysis";
-import { sanitizeDatasetProfiles } from "@/lib/ai/sanitize-ai-context";
+import { AiPrivacyError, sanitizeDatasetProfiles } from "@/lib/ai/sanitize-ai-context";
 import { buildPromptSuggestions } from "@/lib/ai/suggestions";
 import { executePlan } from "@/lib/transformations/engine";
 import { ChangesPreview } from "@/components/workspace/changes-preview";
@@ -199,6 +199,11 @@ export function AiPlanningPanel({ dataset }: { dataset: Dataset }) {
 
       setPlan(data.plan);
     } catch (caught) {
+      if (caught instanceof AiPrivacyError) {
+        // Raised before any request: nothing left the browser.
+        setError(caught.message);
+        return;
+      }
       const timedOut = caught instanceof DOMException && caught.name === "TimeoutError";
       setError(
         timedOut

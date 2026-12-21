@@ -25,6 +25,16 @@ describe("handleParseRequest", () => {
     }
   });
 
+  it("treats the first line as data when the file has no header", async () => {
+    const res = await handleParseRequest({ ...csv("Ana,30\nBia,25\n"), hasHeader: false });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.dataset.columns.map((c) => c.name)).toEqual(["Coluna 1", "Coluna 2"]);
+      expect(res.dataset.rows).toHaveLength(2);
+      expect(res.dataset.metadata.hasHeader).toBe(false);
+    }
+  });
+
   it("returns a typed failure instead of throwing", async () => {
     const res = await handleParseRequest({
       ...csv("x"),

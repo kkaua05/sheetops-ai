@@ -13,6 +13,7 @@ import { FileSpreadsheet, Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { useImport } from "@/components/workspace/import-context";
+import { HeaderOption } from "@/components/workspace/header-option";
 import { useToast } from "@/components/ui/toast";
 import { LIMITS } from "@/config/limits";
 import { formatNumber } from "@/lib/utils";
@@ -84,6 +85,7 @@ export function FilesBar() {
           Adicionar arquivo
         </button>
       )}
+      {canAdd && <HeaderOption className="ml-auto shrink-0 pl-2" />}
     </nav>
   );
 }

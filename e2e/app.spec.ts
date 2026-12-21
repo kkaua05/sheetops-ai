@@ -679,3 +679,86 @@ test.describe("Faster workflows", () => {
     expect(await names()).toEqual(["João", "ana", "Bruno"]);
   });
 });
+
+test.describe("Files without a header row", () => {
+  const records = ["Maria Silva,maria@exemplo.com,São Paulo", "João Souza,joao@exemplo.com,Rio", ""].join("\n");
+  const upload = (page: import("@playwright/test").Page, name = "sem-cabecalho.csv") =>
+    page.locator('input[type="file"]').setInputFiles({ name, mimeType: "text/csv", buffer: Buffer.from(records) });
+  const question = (page: import("@playwright/test").Page) =>
+    page.getByRole("dialog", { name: "A primeira linha parece ser um dado" });
+
+  test("asks when the first row looks like a record and imports it as data", async ({ page }) => {
+    await page.goto("/workspace");
+    await upload(page);
+
+    await expect(question(page)).toBeVisible();
+    await question(page).getByRole("button", { name: "Tratar como dado" }).click();
+
+    await expect(page.getByRole("heading", { name: "sem-cabecalho.csv" })).toBeVisible();
+    await expect(question(page)).toBeHidden();
+    const table = page.locator("table").last();
+    await expect(table.getByRole("columnheader", { name: /Coluna 1/ })).toBeVisible();
+    // Both records are rows, none became a column name.
+    await expect(table.getByRole("cell", { name: "maria@exemplo.com" })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "joao@exemplo.com" })).toBeVisible();
+  });
+
+  test("keeps the first row as the header when the user says so, and then keeps it away from the AI", async ({ page }) => {
+    let planCalls = 0;
+    await page.route("**/api/ai/status*", (route) =>
+      route.fulfill({ json: { configured: true, model: "m", reachable: true } }),
+    );
+    await page.route("**/api/ai/plan", (route) => {
+      planCalls += 1;
+      return route.fulfill({ json: {} });
+    });
+    await page.goto("/workspace");
+    await upload(page);
+
+    await question(page).getByRole("button", { name: "Manter como cabeçalho" }).click();
+    await expect(page.getByRole("heading", { name: "sem-cabecalho.csv" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Limpeza com IA" }).click();
+    await page.getByLabel("Instrução para a IA").fill("remova os espaços");
+    await page.getByRole("button", { name: "Gerar plano" }).click();
+
+    await expect(page.getByRole("alert").filter({ hasText: "nada foi enviado à IA" })).toBeVisible();
+    expect(planCalls).toBe(0);
+  });
+
+  test("Escape keeps the file as parsed (first row stays the header)", async ({ page }) => {
+    await page.goto("/workspace");
+    await upload(page);
+    await expect(question(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await expect(page.getByRole("heading", { name: "sem-cabecalho.csv" })).toBeVisible();
+    await expect(page.locator("table").last().getByRole("columnheader", { name: /maria@exemplo\.com/ })).toBeVisible();
+  });
+
+  test("the option 'Primeira linha é cabeçalho' imports as data without asking", async ({ page }) => {
+    await page.goto("/workspace");
+    await page.getByRole("checkbox", { name: "Primeira linha é cabeçalho" }).uncheck();
+    await upload(page, "dados.csv");
+
+    await expect(page.getByRole("heading", { name: "dados.csv" })).toBeVisible();
+    await expect(question(page)).toHaveCount(0);
+    await expect(page.locator("table").last().getByRole("columnheader", { name: /Coluna 1/ })).toBeVisible();
+
+    // The choice is still available once files exist.
+    await expect(
+      page.getByRole("navigation", { name: "Arquivos importados" }).getByRole("checkbox", { name: "Primeira linha é cabeçalho" }),
+    ).not.toBeChecked();
+  });
+
+  test("an ordinary file is not questioned", async ({ page }) => {
+    await page.goto("/workspace");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "normal.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("Nome,E-mail\nAna,ana@exemplo.com\n"),
+    });
+    await expect(page.getByRole("heading", { name: "normal.csv" })).toBeVisible();
+    await expect(question(page)).toHaveCount(0);
+  });
+});

@@ -49,6 +49,46 @@ describe("parseCsv", () => {
     expect(dataset.rows[0][second.id]).toBe("2");
   });
 
+  describe("without a header line", () => {
+    const headerless = { ...options, hasHeader: false };
+
+    it("keeps the first line as data and names the columns", () => {
+      const dataset = parseCsv("Ana,SP,30\nBia,RJ,25\n", headerless);
+      expect(dataset.columns.map((c) => c.name)).toEqual(["Coluna 1", "Coluna 2", "Coluna 3"]);
+      expect(dataset.rows).toHaveLength(2);
+      expect(dataset.rows.map((row) => row[dataset.columns[0].id])).toEqual(["Ana", "Bia"]);
+      expect(dataset.metadata.hasHeader).toBe(false);
+    });
+
+    it("pads short lines with empty cells and sizes columns by the widest line", () => {
+      const dataset = parseCsv("a,b,c\nd\n", headerless);
+      expect(dataset.columns).toHaveLength(3);
+      expect(dataset.rows[1][dataset.columns[1].id]).toBeNull();
+    });
+
+    it("a single line is one data row, not a header-only file", () => {
+      const dataset = parseCsv("Ana,SP\n", headerless);
+      expect(dataset.rows).toHaveLength(1);
+    });
+
+    it("rejects an empty file and too many columns with typed errors", () => {
+      expect(() => parseCsv("\n\n", headerless)).toThrowError(expect.objectContaining({ code: "EMPTY_FILE" }));
+      const wide = Array.from({ length: LIMITS.MAX_COLUMNS + 1 }, (_, i) => i).join(",");
+      expect(() => parseCsv(wide, headerless)).toThrowError(expect.objectContaining({ code: "TOO_MANY_COLUMNS" }));
+    });
+
+    it("reports a quote error on the right line (no header line to skip)", () => {
+      expect(() => parseCsv('a,b\n"aberta,1\n', headerless)).toThrowError(
+        expect.objectContaining({ code: "INVALID_CSV", message: expect.stringContaining("linha 2") }),
+      );
+    });
+
+    it("enforces the row limit", () => {
+      const lines = Array.from({ length: LIMITS.MAX_ROWS + 1 }, (_, i) => `${i},x`).join("\n");
+      expect(() => parseCsv(lines, headerless)).toThrowError(expect.objectContaining({ code: "TOO_MANY_ROWS" }));
+    });
+  });
+
   it("rejects a header-only file as empty", () => {
     expect(() => parseCsv("Nome,Cidade\n", options)).toThrowError(
       expect.objectContaining({ code: "EMPTY_FILE" }),

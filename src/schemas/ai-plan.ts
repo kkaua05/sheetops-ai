@@ -8,6 +8,7 @@
 import { z } from "zod";
 import { operationSchema } from "./operations";
 import { LIMITS } from "@/config/limits";
+import { isPersonalDataValue } from "@/lib/spreadsheet/header-detection";
 
 // Tallies are bounded by the most rows a (merged) workspace can hold.
 const count = z.number().int().min(0).max(LIMITS.MAX_ROWS * LIMITS.MAX_FILES_PER_OPERATION);
@@ -32,7 +33,14 @@ export const aiColumnStatsSchema = z.object({
 /** A minimized, sanitized column profile sent to the AI. */
 export const aiColumnProfileSchema = z.object({
   columnId: z.string().min(1).max(LIMITS.MAX_COLUMN_NAME_LENGTH + 24),
-  name: z.string().min(1).max(LIMITS.MAX_COLUMN_NAME_LENGTH),
+  // A column "named" like an e-mail, CPF or phone is a cell value (the file had
+  // no header line). The server refuses to forward it to the provider, whatever
+  // client sent it.
+  name: z
+    .string()
+    .min(1)
+    .max(LIMITS.MAX_COLUMN_NAME_LENGTH)
+    .refine((name) => !isPersonalDataValue(name), "Column name looks like personal data."),
   inferredType: z.enum([
     "string",
     "number",

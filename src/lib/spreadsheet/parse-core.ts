@@ -18,6 +18,11 @@ export interface ParseRequest {
   fileName: string;
   fileSizeBytes: number;
   kind: "csv" | "xlsx";
+  /**
+   * Whether the first row holds the column names (default true). When false
+   * every row is data and the columns are named "Coluna 1", "Coluna 2", ...
+   */
+  hasHeader?: boolean;
 }
 
 export type ParseErrorCode = SpreadsheetErrorCode | "PARSING_ERROR";
@@ -42,13 +47,14 @@ export function toParseFailure(error: unknown): ParseFailure {
 
 /** Parse a file's bytes. Never throws. */
 export async function handleParseRequest(request: ParseRequest): Promise<ParseResponse> {
+  const hasHeader = request.hasHeader ?? true;
   try {
     if (request.kind === "csv") {
       const { parseCsv, decodeCsvBuffer } = await import("./parse-csv");
       const dataset = parseCsv(decodeCsvBuffer(request.buffer), {
         fileName: request.fileName,
         fileSizeBytes: request.fileSizeBytes,
-        hasHeader: true,
+        hasHeader,
       });
       return { ok: true, dataset };
     }
@@ -56,6 +62,7 @@ export async function handleParseRequest(request: ParseRequest): Promise<ParseRe
     const dataset = await parseXlsx(request.buffer, {
       fileName: request.fileName,
       fileSizeBytes: request.fileSizeBytes,
+      hasHeader,
     });
     return { ok: true, dataset };
   } catch (error) {

@@ -14,11 +14,11 @@ Use **GitHub → Security → Report a vulnerability** (aviso privado) neste rep
 | Clickjacking | `frame-ancestors 'none'` + `X-Frame-Options: DENY` |
 | Uso da cota da Groq por outros sites (CSRF) | Verificação de `Sec-Fetch-Site`/`Origin`, `Content-Type: application/json` obrigatório (415) |
 | Abuso e custo da rota de IA | Limite por cliente e **teto global**, chave de cliente resistente a `X-Forwarded-For` forjado, tabela de limites com tamanho máximo, corpo limitado por streaming (512 KB), prompt ≤ 2000 caracteres, ≤ 20 operações, tokens máximos fixos, prazo total de 55 s |
-| Vazamento de dados para a IA | Só nomes de colunas, tipos e **contagens** saem do navegador. Nenhum valor de célula e **nenhum nome de arquivo**. Teste automatizado garante |
+| Vazamento de dados para a IA | Só nomes de colunas, tipos e **contagens** saem do navegador. Nenhum valor de célula e **nenhum nome de arquivo**. Teste automatizado garante. Arquivo sem cabeçalho: o import pergunta (e há a opção “Primeira linha é cabeçalho”), e nomes de coluna que são e-mail/CPF/CNPJ/telefone são recusados no navegador e no servidor |
 | Prompt injection | Saída do modelo nunca é executada: só operações da whitelist, validadas por Zod (com limites de tamanho) e por `finalizePlan`; o usuário revisa e desmarca operações antes de aplicar; destrutivas são sinalizadas |
-| Arquivo malicioso (zip bomb) | Antes de abrir um XLSX, o diretório do ZIP é inspecionado: soma descompactada ≤ 250 MB, ≤ 2000 entradas, assinatura ZIP válida; CSV e XLSX têm corte por número de linhas |
+| Arquivo malicioso (zip bomb) | Antes de abrir um XLSX, o diretório do ZIP é inspecionado: soma descompactada ≤ 250 MB, ≤ 2000 entradas, assinatura ZIP válida; CSV e XLSX têm corte por número de linhas; o XLSX também corta por colunas **antes** de alocar (uma célula na coluna XFD de cada linha não estoura a memória) |
 | Cabeçalhos como `__proto__` | Nomes reservados ganham sufixo; linhas e contadores não usam o protótipo de `Object` |
-| Injeção de fórmula (CSV Injection) | Células **e cabeçalhos** que começam com `= + - @ TAB CR` recebem `'` no CSV; o usuário é avisado quantas foram protegidas. XLSX grava texto como texto |
+| Injeção de fórmula (CSV Injection) | Células **e cabeçalhos** que começam com `= + - @ TAB CR` recebem `'` no CSV; o usuário é avisado quantas foram protegidas. Números com sinal (`-149,90`) e telefones com `+` (`+55 11 99999-8888`) não podem conter fórmula e passam intactos. XLSX grava texto como texto |
 | Nome de arquivo malicioso no download | `safeFileName` remove separadores de caminho, caracteres de controle e nomes ocultos |
 | Segredos | `GROQ_API_KEY` só é lida no servidor; nunca `NEXT_PUBLIC_`; sem segredos no histórico do git; logs usam `describeError` (sem corpo/cabeçalhos do SDK) |
 | Informação em erros | Respostas de erro são mensagens fixas; detalhes do Zod e do provedor nunca vão ao cliente |

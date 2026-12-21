@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 import ExcelJS from "exceljs";
 import { parseXlsx } from "./parse-xlsx";
 import { SpreadsheetError } from "./errors";
+import { LIMITS } from "@/config/limits";
 
 type Build = (workbook: ExcelJS.Workbook) => void;
 
@@ -128,6 +129,75 @@ describe("parseXlsx - structure", () => {
     const dataset = await parseXlsx(buffer, options);
     expect(dataset.sheetName).toBe("Dados");
     expect(dataset.rows).toHaveLength(1);
+  });
+});
+
+describe("parseXlsx - without a header row", () => {
+  it("keeps the first row as data and names the columns", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.addRow(["Ana", "SP"]);
+      ws.addRow(["Bia", "RJ"]);
+    });
+    const dataset = await parseXlsx(buffer, { ...options, hasHeader: false });
+    expect(dataset.columns.map((c) => c.name)).toEqual(["Coluna 1", "Coluna 2"]);
+    expect(valuesOf(dataset, "Coluna 1")).toEqual(["Ana", "Bia"]);
+    expect(dataset.metadata.hasHeader).toBe(false);
+  });
+
+  it("a single row is a data row, not a header-only file", async () => {
+    const buffer = await toBuffer((wb) => {
+      wb.addWorksheet("S").addRow(["Ana", "SP"]);
+    });
+    const dataset = await parseXlsx(buffer, { ...options, hasHeader: false });
+    expect(dataset.rows).toHaveLength(1);
+  });
+
+  it("still treats the first row as header by default", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.addRow(["Nome"]);
+      ws.addRow(["Ana"]);
+    });
+    const dataset = await parseXlsx(buffer, options);
+    expect(dataset.columns.map((c) => c.name)).toEqual(["Nome"]);
+    expect(dataset.metadata.hasHeader).toBe(true);
+  });
+});
+
+describe("parseXlsx - column limit", () => {
+  it("rejects a sheet with data past the column limit instead of allocating every column", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.getCell(1, 1).value = "A";
+      // A stray value in column XFD (16,384) of every row.
+      for (let row = 2; row <= 200; row++) {
+        ws.getCell(row, 1).value = String(row);
+        ws.getCell(row, 16384).value = "x";
+      }
+    });
+    await expect(parseXlsx(buffer, options)).rejects.toMatchObject({ code: "TOO_MANY_COLUMNS" });
+  });
+
+  it("does not count formatted-but-empty cells far to the right as columns", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.addRow(["A", "B"]);
+      ws.addRow(["1", "2"]);
+      ws.getCell(2, 16384).style = { font: { bold: true } };
+    });
+    const dataset = await parseXlsx(buffer, options);
+    expect(dataset.columns.map((c) => c.name)).toEqual(["A", "B"]);
+  });
+
+  it("accepts exactly the maximum number of columns", async () => {
+    const buffer = await toBuffer((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.addRow(Array.from({ length: LIMITS.MAX_COLUMNS }, (_, i) => `c${i}`));
+      ws.addRow(Array.from({ length: LIMITS.MAX_COLUMNS }, (_, i) => i));
+    });
+    const dataset = await parseXlsx(buffer, options);
+    expect(dataset.columns).toHaveLength(LIMITS.MAX_COLUMNS);
   });
 });
 

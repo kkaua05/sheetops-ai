@@ -8,7 +8,8 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
-import { generatePlan } from "./planner";
+import { APIError } from "groq-sdk";
+import { generatePlan, rejectedGeneration } from "./planner";
 import { getAiStatus, resetStatusCache } from "./status";
 import type { AiDatasetProfile } from "@/schemas/ai-plan";
 
@@ -145,6 +146,74 @@ describe("generatePlan over the real SDK", () => {
     expect(second.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
   });
 
+  describe("when JSON mode rejects the model's output (HTTP 400 json_validate_failed)", () => {
+    // Shape of the real response: the details sit under an `error` key.
+    const jsonRejected = (failed?: string): Reply => ({
+      status: 400,
+      body: {
+        error: {
+          message: "Failed to generate JSON. Please adjust your prompt.",
+          type: "invalid_request_error",
+          code: "json_validate_failed",
+          ...(failed === undefined ? {} : { failed_generation: failed }),
+        },
+      },
+    });
+
+    it("asks the model to fix it, showing what it produced, and recovers", async () => {
+      replies.push(jsonRejected('{"version":1,"summary":"x",'), completion(JSON.stringify(plan)));
+
+      const result = await generatePlan("x", [profile]);
+
+      expect(result.ok).toBe(true);
+      expect(recorded).toHaveLength(2); // a 400 is never retried by the SDK itself
+      const second = recorded[1].body?.messages as Array<{ role: string; content: string }>;
+      expect(second.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+      expect(second[2].content).toBe('{"version":1,"summary":"x",');
+      expect(second[3].content).toContain("not valid JSON");
+    });
+
+    it("still repairs when the provider does not include the rejected text", async () => {
+      replies.push(jsonRejected(), completion(JSON.stringify(plan)));
+
+      const result = await generatePlan("x", [profile]);
+
+      expect(result.ok).toBe(true);
+      const second = recorded[1].body?.messages as Array<{ role: string }>;
+      expect(second.map((m) => m.role)).toEqual(["system", "user", "user"]);
+    });
+
+    it("gives up with the 'invalid plan' message after the repair budget, without leaking provider text", async () => {
+      replies.push(jsonRejected("{ nope"), jsonRejected("{ still nope"));
+
+      const result = await generatePlan("x", [profile]);
+
+      expect(recorded).toHaveLength(2);
+      expect(result).toMatchObject({ ok: false, status: 502 });
+      expect(!result.ok && result.error).toContain("plano inválido");
+      expect(JSON.stringify(result)).not.toContain("nope");
+    });
+
+    it("does not treat other 400 errors as repairable", async () => {
+      replies.push({ status: 400, body: { error: { message: "bad param", code: "invalid_request_body" } } });
+
+      const result = await generatePlan("x", [profile]);
+
+      expect(recorded).toHaveLength(1);
+      expect(result).toMatchObject({ ok: false, status: 502 });
+      expect(!result.ok && result.error).not.toContain("plano inválido");
+    });
+
+    it("caps the rejected text that is fed back", async () => {
+      replies.push(jsonRejected("x".repeat(50_000)), completion(JSON.stringify(plan)));
+
+      await generatePlan("x", [profile]);
+
+      const second = recorded[1].body?.messages as Array<{ content: string }>;
+      expect(second[2].content.length).toBeLessThanOrEqual(6_000);
+    });
+  });
+
   it("retries once on a transient server error and recovers", async () => {
     replies.push({ status: 503, body: { error: { message: "overloaded" } }, headers: fast }, completion(JSON.stringify(plan)));
 
@@ -186,6 +255,25 @@ describe("generatePlan over the real SDK", () => {
     const result = await generatePlan("x", [profile]);
     expect(recorded).toHaveLength(1);
     expect(!result.ok && result.error).toContain("cortada");
+  });
+});
+
+describe("rejectedGeneration", () => {
+  const error = (status: number, body: object | undefined) => APIError.generate(status, body, undefined, new Headers());
+
+  it("reads the code and rejected text whether or not the body wraps them in `error`", () => {
+    const wrapped = error(400, { error: { code: "json_validate_failed", failed_generation: "{ a" } });
+    const flat = error(400, { code: "json_validate_failed", failed_generation: "{ b" });
+    expect(rejectedGeneration(wrapped)).toBe("{ a");
+    expect(rejectedGeneration(flat)).toBe("{ b");
+  });
+
+  it("is null for anything else", () => {
+    expect(rejectedGeneration(error(400, { error: { code: "other" } }))).toBeNull();
+    expect(rejectedGeneration(error(429, { error: { code: "json_validate_failed" } }))).toBeNull();
+    expect(rejectedGeneration(error(400, undefined))).toBeNull();
+    expect(rejectedGeneration(new Error("json_validate_failed"))).toBeNull();
+    expect(rejectedGeneration(null)).toBeNull();
   });
 });
 

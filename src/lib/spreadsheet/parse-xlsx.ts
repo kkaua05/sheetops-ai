@@ -17,6 +17,11 @@ export interface XlsxParseOptions {
   fileSizeBytes: number;
   /** Zero-based sheet index to parse (defaults to the first non-empty sheet). */
   sheetIndex?: number;
+  /**
+   * Whether the first non-empty row holds the column names (default true).
+   * When false, every row is data and the columns are named "Coluna 1", ...
+   */
+  hasHeader?: boolean;
 }
 
 const pad = (value: number, size = 2): string => String(value).padStart(size, "0");
@@ -124,24 +129,37 @@ export async function parseXlsx(
     );
   }
 
-  // Pass 1: read every non-empty row into a dense array of primitives.
-  // (`row.values` is a sparse, 1-based array — index it, never `.map()` it.)
+  // Pass 1: read every non-empty row into an array of primitives.
+  //
+  // `row.values` is a sparse, 1-based array whose length is the position of the
+  // LAST cell. A hostile (or just sloppy) sheet can put one cell in column XFD
+  // (16,384) of every row: walking the index range would then allocate 16k
+  // entries per row (gigabytes over 50k rows) before any column limit applied.
+  // `forEach` only visits the cells that exist, and the column limit is checked
+  // per cell, before anything is allocated for the row.
   const grid: Array<Array<string | number | boolean | null>> = [];
   let lastColumn = 0;
 
   worksheet.eachRow({ includeEmpty: false }, (row) => {
     const values = row.values as unknown[];
-    const cells: Array<string | number | boolean | null> = [];
-    let rowHasValue = false;
-    for (let column = 1; column < values.length; column++) {
-      const cell = unwrapCellValue(values[column]);
-      cells.push(cell);
-      if (!isBlank(cell)) {
-        rowHasValue = true;
-        lastColumn = Math.max(lastColumn, column);
+    const present: Array<string | number | boolean | null> = [];
+    let rowLast = 0;
+    values.forEach((raw, column) => {
+      const cell = unwrapCellValue(raw);
+      if (isBlank(cell)) return;
+      if (column > LIMITS.MAX_COLUMNS) {
+        throw new SpreadsheetError(
+          "TOO_MANY_COLUMNS",
+          `O arquivo excede o limite de ${LIMITS.MAX_COLUMNS} colunas.`,
+        );
       }
-    }
-    if (rowHasValue) grid.push(cells);
+      present[column - 1] = cell;
+      if (column > rowLast) rowLast = column;
+    });
+    if (rowLast === 0) return;
+    lastColumn = Math.max(lastColumn, rowLast);
+    // Densify (at most MAX_COLUMNS entries): gaps become empty cells.
+    grid.push(Array.from({ length: rowLast }, (_, index) => present[index] ?? null));
   });
 
   if (grid.length === 0) {
@@ -152,7 +170,9 @@ export async function parseXlsx(
   }
 
   // Pass 2: header row + data rows, limited to the columns actually used.
-  const [headerRow, ...dataRows] = grid;
+  const hasHeader = options.hasHeader ?? true;
+  const headerRow = hasHeader ? grid[0] : [];
+  const dataRows = hasHeader ? grid.slice(1) : grid;
   const headers = uniqueHeaders(
     Array.from({ length: lastColumn }, (_, index) => {
       const cell = headerRow[index];
@@ -174,6 +194,6 @@ export async function parseXlsx(
     fileSizeBytes: options.fileSizeBytes,
     sourceType: "xlsx",
     sheetName: worksheet.name,
-    hasHeader: true,
+    hasHeader,
   });
 }
