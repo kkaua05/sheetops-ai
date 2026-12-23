@@ -25,7 +25,12 @@ export interface ParseRequest {
   hasHeader?: boolean;
 }
 
-export type ParseErrorCode = SpreadsheetErrorCode | "PARSING_ERROR";
+/**
+ * `FILE_TOO_COMPLEX`: the worker died while parsing this very file (typically
+ * out of memory). It is not a defect of the file's format, so it is not a
+ * `SpreadsheetError`; `parse-in-worker.ts` reports it instead of retrying.
+ */
+export type ParseErrorCode = SpreadsheetErrorCode | "PARSING_ERROR" | "FILE_TOO_COMPLEX";
 
 export interface ParseFailure {
   code: ParseErrorCode;
@@ -35,6 +40,21 @@ export interface ParseFailure {
 export type ParseResponse =
   | { ok: true; dataset: Dataset }
   | { ok: false; error: ParseFailure };
+
+/**
+ * Sent by the worker the moment it receives a request, before it starts to
+ * parse. It lets the main thread tell "the worker could not run" (safe to
+ * retry here) from "the worker crashed on this file" (retrying would only
+ * repeat the crash, this time freezing the page).
+ */
+export interface WorkerStarted {
+  started: true;
+}
+
+/** Everything a parsing worker may post back. */
+export type WorkerMessage = ParseResponse | WorkerStarted;
+
+export const isWorkerStarted = (message: WorkerMessage): message is WorkerStarted => "started" in message;
 
 /** Turn anything thrown into a structured-clone-safe failure. */
 export function toParseFailure(error: unknown): ParseFailure {

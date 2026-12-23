@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { clientKey, hasJsonContentType, isCrossOrigin } from "./request-guards";
 
 const req = (headers: Record<string, string>) => new Request("http://app.test/api", { headers });
@@ -25,6 +25,57 @@ describe("clientKey", () => {
     expect(clientKey(req({ "x-real-ip": "198.51.100.6" }))).toBe("198.51.100.6");
     expect(clientKey(req({}))).toBe("anonymous");
   });
+
+  describe("several proxies in a row (trusted hops)", () => {
+    // client -> CDN -> load balancer -> app: each appends the address it saw.
+    const chain = "6.6.6.6, 203.0.113.9, 10.0.0.7";
+
+    it("defaults to one hop: the entry added by the nearest proxy", () => {
+      expect(clientKey(req({ "x-forwarded-for": chain }), { trustedProxyHops: 1 })).toBe("10.0.0.7");
+    });
+
+    it("picks the client address when two proxies are declared", () => {
+      expect(clientKey(req({ "x-forwarded-for": chain }), { trustedProxyHops: 2 })).toBe("203.0.113.9");
+    });
+
+    it("still ignores whatever the caller forged at the front", () => {
+      const keys = [1, 2, 3].map((i) =>
+        clientKey(req({ "x-forwarded-for": `9.9.9.${i}, 203.0.113.9, 10.0.0.7` }), { trustedProxyHops: 2 }),
+      );
+      expect(new Set(keys)).toEqual(new Set(["203.0.113.9"]));
+    });
+
+    it("uses the first entry when the request crossed fewer proxies than declared", () => {
+      expect(clientKey(req({ "x-forwarded-for": "203.0.113.9" }), { trustedProxyHops: 3 })).toBe("203.0.113.9");
+    });
+
+    it("reads TRUSTED_PROXY_HOPS from the environment by default", () => {
+      vi.stubEnv("TRUSTED_PROXY_HOPS", "2");
+      try {
+        expect(clientKey(req({ "x-forwarded-for": chain }))).toBe("203.0.113.9");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+  });
+
+  describe("without any address", () => {
+    it("separates visitors by browser fingerprint instead of lumping everybody together", () => {
+      const a = clientKey(req({ "user-agent": "Firefox/130", "accept-language": "pt-BR" }));
+      const b = clientKey(req({ "user-agent": "Chrome/131", "accept-language": "pt-BR" }));
+      expect(a).toMatch(/^anon-[0-9a-z]+$/);
+      expect(a).not.toBe(b);
+    });
+
+    it("is stable for the same visitor", () => {
+      const headers = { "user-agent": "Firefox/130", "accept-language": "pt-BR" };
+      expect(clientKey(req(headers))).toBe(clientKey(req(headers)));
+    });
+
+    it("keeps every identifier bounded", () => {
+      expect(clientKey(req({ "user-agent": "x".repeat(50_000) })).length).toBeLessThanOrEqual(64);
+    });
+  });
 });
 
 describe("isCrossOrigin", () => {
@@ -39,6 +90,16 @@ describe("isCrossOrigin", () => {
     expect(isCrossOrigin(req({ "sec-fetch-site": "same-site" }))).toBe(true);
     expect(isCrossOrigin(req({ "sec-fetch-site": "same-origin", host: "app.test" }))).toBe(false);
     expect(isCrossOrigin(req({ "sec-fetch-site": "none", host: "app.test" }))).toBe(false);
+  });
+
+  it("uses the first host of a forwarded chain, and compares case-insensitively", () => {
+    expect(
+      isCrossOrigin(req({ origin: "https://app.test", host: "internal:3000", "x-forwarded-host": "app.test, lb.internal" })),
+    ).toBe(false);
+    expect(isCrossOrigin(req({ origin: "https://App.Test", host: "app.test" }))).toBe(false);
+    expect(
+      isCrossOrigin(req({ origin: "https://evil.test", host: "internal:3000", "x-forwarded-host": "app.test, evil.test" })),
+    ).toBe(true);
   });
 
   it("treats an unparseable Origin as foreign", () => {

@@ -95,7 +95,11 @@ test.describe("Workspace", () => {
         constructor(url: string | URL, options?: WorkerOptions) {
           super(url, options);
           log.created++;
-          this.addEventListener("message", () => log.replied++);
+          // The worker first announces `{ started: true }`, then answers: only
+          // the answer (it carries `ok`) counts as the reply.
+          this.addEventListener("message", (event) => {
+            if ("ok" in (event as MessageEvent).data) log.replied++;
+          });
           this.addEventListener("error", () => log.failed++);
         }
       };
@@ -115,6 +119,53 @@ test.describe("Workspace", () => {
     expect(log).toEqual({ created: 1, replied: 1, failed: 0 });
   });
 
+  test("falls back to the main thread when the worker cannot start", async ({ page }) => {
+    await page.addInitScript(() => {
+      // A worker that fails to load: it errors before ever announcing itself.
+      window.Worker = class {
+        onerror: ((event: unknown) => void) | null = null;
+        postMessage() {
+          setTimeout(() => this.onerror?.({ message: "failed to load" }), 0);
+        }
+        terminate() {}
+      } as unknown as typeof Worker;
+    });
+    await page.goto("/workspace");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "sem-worker.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("nome,email\nAna,ana@example.com\n"),
+    });
+    await expect(page.getByRole("heading", { name: "sem-worker.csv" })).toBeVisible();
+  });
+
+  test("reports a worker that dies mid-parse instead of repeating the crash on the main thread", async ({ page }) => {
+    await page.addInitScript(() => {
+      // A worker that starts on the file and then dies (out of memory).
+      window.Worker = class {
+        onmessage: ((event: { data: unknown }) => void) | null = null;
+        onerror: ((event: unknown) => void) | null = null;
+        postMessage() {
+          setTimeout(() => {
+            this.onmessage?.({ data: { started: true } });
+            this.onerror?.({ message: "out of memory" });
+          }, 0);
+        }
+        terminate() {}
+      } as unknown as typeof Worker;
+    });
+    await page.goto("/workspace");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "pesado.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("nome,email\nAna,ana@example.com\n"),
+    });
+
+    await expect(page.getByRole("alert").filter({ hasText: "falta de memória" }).first()).toBeVisible();
+    // The (perfectly parseable) file was NOT retried on the main thread.
+    await expect(page.getByRole("heading", { name: "pesado.csv" })).toHaveCount(0);
+  });
+
   test("imports an XLSX through the worker, with dates and a typed error", async ({ page }) => {
     await page.addInitScript(() => {
       const NativeWorker = window.Worker;
@@ -124,7 +175,11 @@ test.describe("Workspace", () => {
         constructor(url: string | URL, options?: WorkerOptions) {
           super(url, options);
           log.created++;
-          this.addEventListener("message", () => log.replied++);
+          // The worker first announces `{ started: true }`, then answers: only
+          // the answer (it carries `ok`) counts as the reply.
+          this.addEventListener("message", (event) => {
+            if ("ok" in (event as MessageEvent).data) log.replied++;
+          });
           this.addEventListener("error", () => log.failed++);
         }
       };

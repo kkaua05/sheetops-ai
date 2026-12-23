@@ -56,6 +56,24 @@ export const AI_GLOBAL_RATE_LIMIT_MAX_REQUESTS = 60;
 /** Length of the rate-limit window, in milliseconds. */
 export const AI_RATE_LIMIT_WINDOW_MS = 60_000;
 
+/** Most proxies in front of the app that `TRUSTED_PROXY_HOPS` may declare. */
+const MAX_TRUSTED_PROXY_HOPS = 10;
+
+/**
+ * How many reverse proxies between the internet and this app each append to
+ * `X-Forwarded-For` (env `TRUSTED_PROXY_HOPS`, default 1). The client address
+ * is the entry that many places from the END of the list: with a CDN and a
+ * load balancer in front, set it to 2, otherwise every visitor would be
+ * identified as the CDN and share one rate-limit bucket. Invalid values fall
+ * back to 1, the safe choice for a single proxy. Server-side only.
+ */
+export function resolveTrustedProxyHops(): number {
+  const raw = process.env.TRUSTED_PROXY_HOPS?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return 1;
+  const hops = Number(raw);
+  return hops >= 1 && hops <= MAX_TRUSTED_PROXY_HOPS ? hops : 1;
+}
+
 /**
  * Reasoning effort for `openai/gpt-oss-*` models. Planning is a structured
  * extraction task; low effort is faster, cheaper and avoids burning the token

@@ -43,4 +43,52 @@ describe("createRateLimiter", () => {
     expect(limiter.check("ip-99", 1).allowed).toBe(false);
     expect(limiter.check("ip-0", 1).allowed).toBe(true);
   });
+
+  it("evicts the client that has been quiet the longest, not the one that just spoke", () => {
+    const limiter = createRateLimiter({ limit: 1, windowMs: 60_000, maxKeys: 3 });
+    limiter.check("a", 0);
+    limiter.check("b", 1);
+    limiter.check("c", 2);
+    // "a" is limited, so it is refused; refusing does not make it recent.
+    expect(limiter.check("a", 3).allowed).toBe(false);
+    // A new client arrives and the table is full: the quietest ("a") goes.
+    limiter.check("d", 4);
+    expect(limiter.check("b", 5).allowed).toBe(false);
+    expect(limiter.check("c", 6).allowed).toBe(false);
+    expect(limiter.check("d", 7).allowed).toBe(false);
+    expect(limiter.check("a", 8).allowed).toBe(true); // forgotten
+  });
+
+  it("drops expired clients without needing the table to be full", () => {
+    const limiter = createRateLimiter({ limit: 1, windowMs: 1_000, maxKeys: 2 });
+    limiter.check("a", 0);
+    limiter.check("b", 10);
+    // Both expired: two new clients fit, and neither evicts a live one.
+    expect(limiter.check("c", 2_000).allowed).toBe(true);
+    expect(limiter.check("d", 2_001).allowed).toBe(true);
+    expect(limiter.check("c", 2_002).allowed).toBe(false);
+    expect(limiter.check("d", 2_003).allowed).toBe(false);
+  });
+
+  it("a client that keeps being limited still recovers when its oldest hit expires", () => {
+    const limiter = createRateLimiter({ limit: 2, windowMs: 1_000 });
+    limiter.check("a", 0);
+    limiter.check("a", 400);
+    for (let t = 500; t < 1_000; t += 100) expect(limiter.check("a", t).allowed).toBe(false);
+    expect(limiter.check("a", 1_000).allowed).toBe(true); // the hit at 0 expired, 400 still counts
+    expect(limiter.check("a", 1_001).allowed).toBe(false);
+  });
+
+  it("stays fast when a caller rotates identifiers against a full table", () => {
+    // Previously every request from a new identifier scanned the whole table
+    // (~5,000 entries): ~400 us each, so these 50,000 took ~20 s. Now each one
+    // is a few microseconds; the generous bound only separates the two.
+    const limiter = createRateLimiter({ limit: 10, windowMs: 60_000 });
+    const start = performance.now();
+    for (let i = 0; i < 50_000; i++) limiter.check(`ip-${i}`, 1_000);
+    expect(performance.now() - start).toBeLessThan(5_000);
+    // Still correct afterwards: the most recent identifiers are tracked.
+    for (let i = 0; i < 9; i++) limiter.check("ip-49999", 1_001);
+    expect(limiter.check("ip-49999", 1_002).allowed).toBe(false);
+  });
 });

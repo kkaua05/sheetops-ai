@@ -13,8 +13,15 @@ export const LIMITS = {
   /**
    * Maximum total size an XLSX may have once unzipped. The 15 MB file limit
    * says nothing about this: a tiny archive can expand to gigabytes.
+   *
+   * Measured with ExcelJS (50k rows, 10-100 columns): spreadsheet XML
+   * compresses about 6-7x, so a file at the 15 MB upload limit unzips to
+   * ~100 MB, and opening it costs roughly 7-9x its unzipped size in memory
+   * (95 MB -> ~0.7 GB, 176 MB -> ~1.6 GB). 150 MB leaves ~1.4x headroom over
+   * the largest realistic file while keeping the worst case near 1.3 GB, which
+   * a browser tab can survive; the previous 250 MB meant ~2 GB.
    */
-  MAX_XLSX_UNCOMPRESSED_MB: 250,
+  MAX_XLSX_UNCOMPRESSED_MB: 150,
 
   /** Maximum number of entries inside an XLSX archive (a real one has dozens). */
   MAX_XLSX_ENTRIES: 2_000,

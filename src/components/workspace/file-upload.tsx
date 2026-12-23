@@ -26,6 +26,7 @@ const ERROR_MESSAGES: Record<FileError["code"], string> = {
   INVALID_XLSX: "Não foi possível ler o arquivo XLSX.",
   EMPTY_FILE: "O arquivo está vazio.",
   NO_HEADER: "Não foi possível detectar o cabeçalho do arquivo.",
+  FILE_TOO_COMPLEX: "O navegador não conseguiu processar este arquivo. Tente um arquivo menor.",
   PARSING_ERROR: "Ocorreu um erro ao processar o arquivo.",
 };
 

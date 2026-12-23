@@ -14,6 +14,7 @@
 import type { Dataset, DatasetColumn, DataRow } from "@/types/dataset";
 import type { MergeDatasetsOperation } from "@/types/operations";
 import { generateId } from "@/lib/utils";
+import { LIMITS } from "@/config/limits";
 
 export interface MergeResult {
   dataset: Dataset;
@@ -68,7 +69,25 @@ export function mergeDatasets(
     throw new Error("Selecione ao menos um arquivo para consolidar.");
   }
 
+  // Every import is capped, but merging ten capped files is not: without this
+  // the result could reach MAX_ROWS x MAX_FILES_PER_OPERATION rows, which the
+  // main-thread operations (clean, sort, compare) cannot handle, and it would
+  // not even be accepted by the AI planner. Checked before anything is built.
+  const totalRows = datasets.reduce((sum, dataset) => sum + dataset.rows.length, 0);
+  if (totalRows > LIMITS.MAX_ROWS) {
+    throw new Error(
+      `A consolidação teria ${totalRows.toLocaleString("pt-BR")} linhas e o limite é ${LIMITS.MAX_ROWS.toLocaleString("pt-BR")}. ` +
+        "Desmarque algum arquivo ou reduza as linhas antes de consolidar.",
+    );
+  }
+
   const base = datasets[0];
+  if (operation.addSourceColumn && base.columns.length + 1 > LIMITS.MAX_COLUMNS) {
+    throw new Error(
+      `O arquivo base já tem ${base.columns.length} colunas e a coluna de origem ultrapassaria o limite de ${LIMITS.MAX_COLUMNS}. ` +
+        "Desmarque “Adicionar coluna de origem”.",
+    );
+  }
   const warnings: string[] = [];
   let warningRows = 0;
 

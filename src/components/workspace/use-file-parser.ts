@@ -27,6 +27,7 @@ export type FileErrorCode =
   | "INVALID_XLSX"
   | "EMPTY_FILE"
   | "NO_HEADER"
+  | "FILE_TOO_COMPLEX"
   | "PARSING_ERROR";
 
 export interface FileError {
