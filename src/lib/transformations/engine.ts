@@ -47,6 +47,27 @@ const CLEAN_OPERATIONS = new Set<Operation["type"]>([
 ]);
 
 /**
+ * Operations that only rewrite cell values (or names): they never add, remove
+ * or reorder rows, so the row indices they report stay valid afterwards.
+ * Anything not listed here, including operations added later, is treated as
+ * possibly changing the row layout, which only costs the per-cell highlight.
+ */
+const CELL_ONLY_OPERATIONS: ReadonlySet<Operation["type"]> = new Set<Operation["type"]>([
+  "TRIM_WHITESPACE",
+  "NORMALIZE_MULTIPLE_SPACES",
+  "NORMALIZE_CASE",
+  "NORMALIZE_PHONE_BR",
+  "NORMALIZE_DATE",
+  "NORMALIZE_DOCUMENT",
+  "VALIDATE_EMAIL",
+  "VALIDATE_CPF",
+  "VALIDATE_CNPJ",
+  "RENAME_COLUMN",
+  "MAP_COLUMNS",
+  "SPLIT_BY_VALUE",
+]);
+
+/**
  * Apply a single operation to a dataset, returning the new dataset and the
  * cell changes it produced.
  *
@@ -168,12 +189,18 @@ export function executePlan(
   let current = dataset;
   let rowsRemoved = 0;
   let rowsAdded = 0;
+  // A change's rowIndex points into the dataset the operation received. If rows
+  // are removed or reordered after some cell already changed, those indices no
+  // longer match the final table (rows moved first are fine: nothing was
+  // recorded yet).
+  let cellsAligned = true;
 
   plan.operations.forEach((operation, index) => {
     const beforeRowCount = current.rows.length;
     try {
       const result = applyOperation(current, operation);
       current = result.dataset;
+      if (cellsChanged > 0 && !CELL_ONLY_OPERATIONS.has(operation.type)) cellsAligned = false;
       cellsChanged += result.changes.length;
       // Plain loop: spreading a very large array into push() overflows the stack.
       for (const change of result.changes) {
@@ -199,6 +226,7 @@ export function executePlan(
     rowsAdded,
     warnings,
     changes,
+    cellsAligned,
     originalRowCount: dataset.rows.length,
     finalRowCount: current.rows.length,
   };

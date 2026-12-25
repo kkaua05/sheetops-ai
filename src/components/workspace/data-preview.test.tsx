@@ -4,6 +4,8 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { DataPreview } from "./data-preview";
 import { getHealth } from "@/lib/quality/analysis";
 import { makeDataset } from "@/tests/fixtures";
+import { executePlan } from "@/lib/transformations/engine";
+import type { Operation, OperationPlan } from "@/types/operations";
 
 const dataset = makeDataset(
   [
@@ -76,5 +78,79 @@ describe("DataPreview", () => {
     fireEvent.change(screen.getByLabelText("Linhas por página"), { target: { value: "100" } });
     expect(bodyRows()).toHaveLength(63);
     expect(screen.getByText("Página 1 de 1")).toBeInTheDocument();
+  });
+});
+
+describe("DataPreview - cells changed by the last plan", () => {
+  const source = makeDataset(
+    [
+      { id: "n", name: "Nome" },
+      { id: "c", name: "Cidade" },
+    ],
+    [
+      { n: "  maria ", c: "Recife" },
+      { n: "Ana", c: "Natal" },
+      { n: " joão", c: null },
+    ],
+  );
+  const target = (columnId: string, columnName: string) => ({ columnId, columnName });
+  const trim: Operation = { type: "TRIM_WHITESPACE", columns: [target("n", "Nome"), target("c", "Cidade")] };
+  const sortByName: Operation = { type: "SORT_ROWS", columnId: "n", columnName: "Nome", direction: "ASC" };
+  const plan = (...operations: Operation[]): OperationPlan => ({ version: 1, summary: "t", operations, warnings: [] });
+
+  const show = (operations: Operation[]) => {
+    const result = executePlan(source, plan(...operations));
+    const view = render(
+      <DataPreview dataset={result.dataset} health={getHealth(result.dataset)} result={result} />,
+    );
+    return { result, ...view };
+  };
+  const cell = (row: number, column: number) => within(bodyRows()[row]).getAllByRole("cell")[column];
+
+  it("paints only the changed cells and shows the old value on hover", () => {
+    show([trim]);
+    expect(cell(0, 1)).toHaveAttribute("title", 'Antes: "  maria "');
+    expect(cell(2, 1)).toHaveAttribute("title", 'Antes: " joão"');
+    expect(cell(1, 1)).not.toHaveAttribute("title");
+    expect(cell(0, 2)).not.toHaveAttribute("title");
+    // The cell keeps its value as its name: the old value is only a description.
+    expect(cell(0, 1)).toHaveTextContent(/^maria$/);
+    expect(screen.getByText("2 células alteradas em 2 linhas")).toBeInTheDocument();
+  });
+
+  it("can hide the highlight and show only the changed rows", () => {
+    show([trim]);
+    fireEvent.click(screen.getByLabelText("Destacar alterações"));
+    expect(cell(0, 1)).not.toHaveAttribute("title");
+    fireEvent.click(screen.getByLabelText("Destacar alterações"));
+    expect(cell(0, 1)).toHaveAttribute("title");
+
+    fireEvent.click(screen.getByLabelText("Só linhas alteradas"));
+    expect(bodyRows()).toHaveLength(2);
+    expect(within(bodyRows()[1]).getAllByRole("cell")[0]).toHaveTextContent("3");
+    expect(screen.getByText("2 de 3 linhas")).toBeInTheDocument();
+  });
+
+  it("explains instead of guessing when rows moved after cells changed", () => {
+    show([trim, sortByName]);
+    expect(screen.getByText(/não dá para marcar cada célula/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Destacar alterações")).not.toBeInTheDocument();
+    for (const row of bodyRows()) {
+      for (const c of within(row).getAllByRole("cell")) expect(c).not.toHaveAttribute("title", expect.stringMatching(/^Antes/));
+    }
+  });
+
+  it("shows nothing for a result that belongs to another version of the table", () => {
+    const result = executePlan(source, plan(trim));
+    render(<DataPreview dataset={source} health={getHealth(source)} result={result} />);
+    expect(screen.queryByLabelText("Destacar alterações")).not.toBeInTheDocument();
+    expect(screen.queryByText(/alteradas? em/)).not.toBeInTheDocument();
+  });
+
+  it("describes a cell that became empty", () => {
+    const validate: Operation = { type: "VALIDATE_EMAIL", columns: [target("n", "Nome")] };
+    const result = executePlan(source, plan(validate));
+    render(<DataPreview dataset={result.dataset} health={getHealth(result.dataset)} result={result} />);
+    expect(screen.getAllByTitle(/agora vazia/).length).toBeGreaterThan(0);
   });
 });

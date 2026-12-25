@@ -8,10 +8,16 @@
  * never the dataset, so undo, exports and operations are unaffected. Empty
  * cells are made visible, and each header shows how complete its column is,
  * so problems can be spotted without running anything.
+ *
+ * After a plan is applied, the cells it changed are painted and carry their
+ * previous value in the hover title (`lib/table/changed-cells.ts`). That too is
+ * only a view of `lastResult`: it appears while the table still shows exactly
+ * that result, and disappears on undo, on another edit or on another file.
  */
 
 import * as React from "react";
 import type { Dataset } from "@/types/dataset";
+import type { ProcessingResult } from "@/types/results";
 import type { DataHealth } from "@/lib/quality/calculate-data-health";
 import { getProfile } from "@/lib/quality/analysis";
 import { HEALTH_LABELS, HEALTH_VARIANTS, TYPE_LABELS } from "@/components/workspace/labels";
@@ -19,7 +25,8 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@/compo
 import { LIMITS } from "@/config/limits";
 import { formatBytes, formatNumber } from "@/lib/utils";
 import { nextSort, viewRows, type SortSpec } from "@/lib/table/view-rows";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Search, X } from "lucide-react";
+import { describeChangedCells } from "@/lib/table/changed-cells";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Info, Search, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const PAGE_SIZES = [25, 50, 100, 200] as const;
@@ -33,6 +40,16 @@ function formatCell(value: string | number | boolean | null): string {
 const isBlank = (value: string | number | boolean | null | undefined): boolean =>
   value === null || value === undefined || (typeof value === "string" && value.trim() === "");
 
+/** What a cell held before, as shown in the hover title. */
+function formatBefore(value: string | number | boolean | null | undefined): string {
+  if (value === null || value === undefined || (typeof value === "string" && value.trim() === "")) {
+    return typeof value === "string" && value !== "" ? `"${value}" (só espaços)` : "(vazio)";
+  }
+  return `"${formatCell(value)}"`;
+}
+
+const CHANGED_CELL_CLASS = "relative bg-primary/10 shadow-[inset_0_0_0_1px] shadow-primary/30";
+
 function SortIcon({ sort, columnId }: { sort: SortSpec | null; columnId: string }) {
   if (sort?.columnId !== columnId) {
     return <ChevronsUpDown className="size-3 opacity-40" aria-hidden="true" />;
@@ -44,12 +61,29 @@ function SortIcon({ sort, columnId }: { sort: SortSpec | null; columnId: string 
   );
 }
 
-export function DataPreview({ dataset, health }: { dataset: Dataset; health: DataHealth }) {
+export function DataPreview({
+  dataset,
+  health,
+  result = null,
+}: {
+  dataset: Dataset;
+  health: DataHealth;
+  /** The last applied plan; its changed cells are marked while it matches `dataset`. */
+  result?: ProcessingResult | null;
+}) {
   const [page, setPage] = React.useState(0);
   const [pageSize, setPageSize] = React.useState<number>(LIMITS.PREVIEW_PAGE_SIZE);
   const [query, setQuery] = React.useState("");
   const [sort, setSort] = React.useState<SortSpec | null>(null);
   const profile = getProfile(dataset);
+  const changed = React.useMemo(() => describeChangedCells(result, dataset), [result, dataset]);
+  // Both choices belong to one result: a new plan starts highlighted and
+  // unfiltered again, without an effect to reset them.
+  const [highlightOffFor, setHighlightOffFor] = React.useState<ProcessingResult | null>(null);
+  const [onlyChangedFor, setOnlyChangedFor] = React.useState<ProcessingResult | null>(null);
+  const highlights =
+    changed.kind === "ready" && result !== null && highlightOffFor !== result ? changed : null;
+  const onlyChangedRows = changed.kind === "ready" && result !== null && onlyChangedFor === result ? changed : null;
   const profileById = React.useMemo(
     () => new Map(profile.columns.map((col) => [col.columnId, col])),
     [profile],
@@ -57,16 +91,17 @@ export function DataPreview({ dataset, health }: { dataset: Dataset; health: Dat
 
   // Typing stays responsive on big files: the filter runs at lower priority.
   const deferredQuery = React.useDeferredValue(query);
-  const order = React.useMemo(
-    () => viewRows(dataset, { query: deferredQuery, sort }),
-    [dataset, deferredQuery, sort],
-  );
+  const order = React.useMemo(() => {
+    const rows = viewRows(dataset, { query: deferredQuery, sort });
+    return onlyChangedRows ? rows.filter((rowIndex) => onlyChangedRows.byRow.has(rowIndex)) : rows;
+  }, [dataset, deferredQuery, sort, onlyChangedRows]);
 
   const totalPages = Math.max(1, Math.ceil(order.length / pageSize));
   const safePage = Math.min(page, totalPages - 1);
   const start = safePage * pageSize;
   const visible = order.slice(start, start + pageSize);
-  const filtering = deferredQuery.trim() !== "";
+  const searching = deferredQuery.trim() !== "";
+  const filtering = searching || onlyChangedRows !== null;
 
   return (
     <Card>
@@ -128,6 +163,57 @@ export function DataPreview({ dataset, health }: { dataset: Dataset; health: Dat
           </p>
         </div>
 
+        {/* What the last plan changed */}
+        {changed.kind === "ready" && result && (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-sm">
+            <p className="flex items-center gap-2 font-medium text-foreground">
+              <Sparkles className="size-4 text-primary" aria-hidden="true" />
+              {formatNumber(changed.cellCount)} célula{changed.cellCount === 1 ? "" : "s"} alterada
+              {changed.cellCount === 1 ? "" : "s"} em {formatNumber(changed.rowCount)} linha
+              {changed.rowCount === 1 ? "" : "s"}
+            </p>
+            {!changed.partial && result.cellsChanged > changed.cellCount && (
+              <span className="text-xs text-muted-foreground">
+                {formatNumber(result.cellsChanged)} ajustes no total: algumas células receberam mais de um
+              </span>
+            )}
+            <label className="inline-flex cursor-pointer items-center gap-2 text-muted-foreground hover:text-foreground">
+              <input
+                type="checkbox"
+                checked={highlights !== null}
+                onChange={(event) => setHighlightOffFor(event.target.checked ? null : result)}
+                className="size-4 accent-primary"
+              />
+              Destacar alterações
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-muted-foreground hover:text-foreground">
+              <input
+                type="checkbox"
+                checked={onlyChangedRows !== null}
+                onChange={(event) => {
+                  setOnlyChangedFor(event.target.checked ? result : null);
+                  setPage(0);
+                }}
+                className="size-4 accent-primary"
+              />
+              Só linhas alteradas
+            </label>
+            <p className="text-xs text-muted-foreground">Passe o mouse sobre uma célula destacada para ver o valor anterior.</p>
+            {changed.partial && (
+              <p className="basis-full text-xs text-warning">
+                Foram alteradas mais células do que o limite de detalhes guardado: algumas não estão marcadas.
+              </p>
+            )}
+          </div>
+        )}
+        {changed.kind === "unaligned" && (
+          <p className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            Linhas foram removidas ou reordenadas depois de células serem alteradas, então não dá para marcar cada
+            célula aqui. A lista completa está em “Operações aplicadas”.
+          </p>
+        )}
+
         {/* Table */}
         <div className="overflow-x-auto rounded-xl border border-border/80">
           <table className="w-full min-w-[680px] border-collapse text-sm">
@@ -186,7 +272,11 @@ export function DataPreview({ dataset, health }: { dataset: Dataset; health: Dat
                     colSpan={dataset.columns.length + 1}
                     className="px-3 py-8 text-center text-muted-foreground"
                   >
-                    {filtering ? "Nenhuma linha corresponde à busca." : "Nenhum dado para exibir."}
+                    {searching
+                      ? "Nenhuma linha corresponde à busca."
+                      : filtering
+                        ? "Nenhuma linha alterada para mostrar."
+                        : "Nenhum dado para exibir."}
                   </td>
                 </tr>
               ) : (
@@ -202,18 +292,38 @@ export function DataPreview({ dataset, health }: { dataset: Dataset; health: Dat
                       </td>
                       {dataset.columns.map((col) => {
                         const value = row?.[col.id];
+                        const marked = highlights?.byRow.get(rowIndex);
+                        const wasChanged = marked?.has(col.id) ?? false;
+                        // The title is also the cell's accessible description; the
+                        // cell's name stays its value.
+                        const title = wasChanged ? `Antes: ${formatBefore(marked?.get(col.id))}` : undefined;
+                        const dot = wasChanged ? (
+                          <span
+                            className="absolute right-1 top-1 size-1.5 rounded-full bg-primary"
+                            aria-hidden="true"
+                          />
+                        ) : null;
                         return isBlank(value) ? (
-                          <td key={col.id} className="px-3 py-3">
+                          <td key={col.id} className={cn("px-3 py-3", wasChanged && CHANGED_CELL_CLASS)} title={title}>
                             <span
                               className="inline-block rounded bg-warning/10 px-1.5 text-xs text-warning"
-                              title="Célula vazia"
+                              title={title ? `${title} · agora vazia` : "Célula vazia"}
                             >
                               vazio
                             </span>
+                            {dot}
                           </td>
                         ) : (
-                          <td key={col.id} className="max-w-[240px] truncate whitespace-nowrap px-3 py-3">
+                          <td
+                            key={col.id}
+                            title={title}
+                            className={cn(
+                              "max-w-[240px] truncate whitespace-nowrap px-3 py-3",
+                              wasChanged && CHANGED_CELL_CLASS,
+                            )}
+                          >
                             {formatCell(value ?? null)}
+                            {dot}
                           </td>
                         );
                       })}

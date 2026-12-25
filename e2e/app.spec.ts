@@ -558,6 +558,42 @@ test.describe("Quality, recipes and reports", () => {
     await expect(page.locator("table").last().getByRole("cell", { name: "(11) 98888-7777", exact: true })).toBeVisible();
   });
 
+  test("paints the cells a fix changed and shows what they were before", async ({ page }) => {
+    await page.goto("/workspace");
+    await importCsv(page, "clientes.csv", messyCsv);
+    const table = () => page.locator("table").last();
+
+    // Before any fix nothing is marked.
+    await expect(page.getByText("Destacar alterações")).toHaveCount(0);
+    await expect(table().locator("td[title^='Antes']")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Qualidade" }).click();
+    await page.getByRole("button", { name: /Corrigir tudo \(seguro\)/ }).click();
+    await page.getByRole("button", { name: "Visão geral" }).click();
+
+    await expect(page.getByText(/\d+ células? alteradas? em \d+ linhas?/)).toBeVisible();
+    const marked = table().locator("td[title^='Antes']");
+    expect(await marked.count()).toBeGreaterThan(0);
+    // The cell reads as its new value; the old one is only its description.
+    await expect(table().getByRole("cell", { name: "Ana Lima", exact: true })).toHaveAttribute("title", /^Antes: ".*"$/);
+
+    // Only the changed rows, then back to everything.
+    const allRows = await table().locator("tbody tr").count();
+    await page.getByLabel("Só linhas alteradas").check();
+    expect(await table().locator("tbody tr").count()).toBeLessThanOrEqual(allRows);
+    await page.getByLabel("Só linhas alteradas").uncheck();
+    await expect(table().locator("tbody tr")).toHaveCount(allRows);
+
+    await page.getByLabel("Destacar alterações").uncheck();
+    await expect(table().locator("td[title^='Antes']")).toHaveCount(0);
+    await page.getByLabel("Destacar alterações").check();
+
+    // Undo restores the table the result no longer describes: no stale marks.
+    await page.getByRole("button", { name: "Desfazer última alteração" }).first().click();
+    await expect(table().locator("td[title^='Antes']")).toHaveCount(0);
+    await expect(page.getByText("Destacar alterações")).toHaveCount(0);
+  });
+
   test("exports an audit report of what a cleaning changed", async ({ page }) => {
     await page.goto("/workspace");
     await importCsv(page, "clientes.csv", messyCsv);
@@ -659,6 +695,9 @@ test.describe("Faster workflows", () => {
 
   test("Alt+number jumps between modules", async ({ page }) => {
     await page.goto("/workspace");
+    // The theme toggle is only rendered once React has hydrated, which is when
+    // the keyboard listener exists. Pressing earlier is silently ignored.
+    await expect(page.getByRole("button", { name: /Ativar tema (claro|escuro)/ })).toBeVisible();
     await page.keyboard.press("Alt+2");
     await expect(page.locator("h1")).toHaveText("Qualidade dos dados");
     await page.keyboard.press("Alt+1");

@@ -436,7 +436,7 @@ function OverviewDashboard({
 
       <ExportToolbar dataset={dataset} />
       {lastResult && <ChangesPreview result={lastResult} />}
-      <DataPreview dataset={dataset} health={health} />
+      <DataPreview dataset={dataset} health={health} result={lastResult} />
     </div>
   );
 }

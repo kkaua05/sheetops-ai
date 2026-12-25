@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { applyOperation, executePlan } from "./engine";
 import { makeDataset } from "@/tests/fixtures";
 import { LIMITS } from "@/config/limits";
-import type { OperationPlan } from "@/types/operations";
+import type { Operation, OperationPlan } from "@/types/operations";
 
 const columns = [
   { id: "c_id", name: "ID" },
@@ -127,5 +127,47 @@ describe("FILTER_ROWS with surrounding spaces", () => {
       plan([{ type: "FILTER_ROWS", columnId: "c_name", columnName: "Nome", equals: " 420MB" }]),
     );
     expect(result.dataset.rows.map((r) => r.c_id)).toEqual(["1", "3"]);
+  });
+});
+
+
+describe("executePlan - cellsAligned", () => {
+  const dataset = makeDataset(columns, [
+    { c_id: "1", c_name: " A " },
+    { c_id: "2", c_name: "B" },
+    { c_id: "2", c_name: "B" },
+  ]);
+  const trim: Operation = { type: "TRIM_WHITESPACE", columns: [{ columnId: "c_name", columnName: "Nome" }] };
+  const dedupe: Operation = {
+    type: "REMOVE_DUPLICATES",
+    strategy: "KEEP_FIRST",
+    keyColumns: [{ columnId: "c_id", columnName: "ID" }],
+  };
+  const sort: Operation = { type: "SORT_ROWS", columnId: "c_name", columnName: "Nome", direction: "DESC" };
+
+  it("stays true when only cell values change", () => {
+    expect(executePlan(dataset, plan([trim])).cellsAligned).toBe(true);
+  });
+
+  it("becomes false when rows are removed or reordered after cells changed", () => {
+    expect(executePlan(dataset, plan([trim, dedupe])).cellsAligned).toBe(false);
+    expect(executePlan(dataset, plan([trim, sort])).cellsAligned).toBe(false);
+  });
+
+  it("stays true when the row layout changes first and cells change afterwards", () => {
+    const result = executePlan(dataset, plan([dedupe, trim]));
+    expect(result.cellsAligned).toBe(true);
+    expect(result.dataset.rows).toHaveLength(2);
+  });
+
+  it("ignores a layout operation that failed", () => {
+    const broken: Operation = {
+      type: "REMOVE_DUPLICATES",
+      strategy: "KEEP_FIRST",
+      keyColumns: [{ columnId: "nao_existe", columnName: "Fantasma" }],
+    };
+    const result = executePlan(dataset, plan([trim, broken]));
+    expect(result.warnings).toHaveLength(1);
+    expect(result.cellsAligned).toBe(true);
   });
 });

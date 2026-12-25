@@ -33,6 +33,14 @@ export interface ProcessingResult {
   warnings: ProcessingWarning[];
   /** Detailed cell changes (bounded for memory safety). */
   changes: CellChange[];
+  /**
+   * True when every `changes[].rowIndex` is a position in `dataset.rows`, so a
+   * changed cell can be located in the final table. It is false once an
+   * operation removed or reordered rows after cells had already changed (the
+   * earlier indices then describe a layout that no longer exists). Absent means
+   * unknown: do not point at cells.
+   */
+  cellsAligned?: boolean;
   /** Original row count before processing. */
   originalRowCount: number;
   /** Final row count after processing. */
