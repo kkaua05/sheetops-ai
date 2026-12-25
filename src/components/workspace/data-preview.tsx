@@ -20,6 +20,7 @@ import type { Dataset } from "@/types/dataset";
 import type { ProcessingResult } from "@/types/results";
 import type { DataHealth } from "@/lib/quality/calculate-data-health";
 import { getProfile } from "@/lib/quality/analysis";
+import { effectiveColumnType } from "@/lib/profiler/column-type";
 import { HEALTH_LABELS, HEALTH_VARIANTS, TYPE_LABELS } from "@/components/workspace/labels";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
 import { LIMITS } from "@/config/limits";
@@ -39,6 +40,16 @@ function formatCell(value: string | number | boolean | null): string {
 
 const isBlank = (value: string | number | boolean | null | undefined): boolean =>
   value === null || value === undefined || (typeof value === "string" && value.trim() === "");
+
+/**
+ * `col.inferredType` is a placeholder written at import ("unknown"); the real
+ * type comes from the profile, with the header as a second opinion for dirty
+ * columns.
+ */
+function typeLabel(name: string, inferred: Dataset["columns"][number]["inferredType"] | undefined): string {
+  const type = effectiveColumnType(name, inferred ?? "unknown");
+  return TYPE_LABELS[type] ?? type;
+}
 
 /** What a cell held before, as shown in the hover title. */
 function formatBefore(value: string | number | boolean | null | undefined): string {
@@ -245,7 +256,7 @@ export function DataPreview({
                         <SortIcon sort={sort} columnId={col.id} />
                       </button>
                       <span className="block px-0 text-xs font-normal text-muted-foreground">
-                        {TYPE_LABELS[col.inferredType] ?? col.inferredType}
+                        {typeLabel(col.name, stats?.inferredType)}
                       </span>
                       <span
                         className="mt-1 block h-1 w-full overflow-hidden rounded-full bg-border"

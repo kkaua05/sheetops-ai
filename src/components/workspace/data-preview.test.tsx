@@ -154,3 +154,33 @@ describe("DataPreview - cells changed by the last plan", () => {
     expect(screen.getAllByTitle(/agora vazia/).length).toBeGreaterThan(0);
   });
 });
+
+describe("DataPreview - column types", () => {
+  // Imported columns all start as "unknown": the real type is not stored on
+  // them, it comes from the profile (and the header, for dirty columns).
+  const imported = makeDataset(
+    [
+      { id: "n", name: "Nome", inferredType: "unknown" },
+      { id: "t", name: "Telefone", inferredType: "unknown" },
+      { id: "q", name: "Qtd", inferredType: "unknown" },
+      { id: "x", name: "Extra", inferredType: "unknown" },
+    ],
+    [
+      { n: "Ana", t: "11 9876-5432x", q: "1", x: null },
+      { n: "Bruno", t: "ligar depois", q: "20", x: null },
+      { n: "Carla", t: "(21) 98888", q: "3", x: "a" },
+      { n: "Davi", t: "7133334444", q: "4", x: null },
+    ],
+  );
+
+  it("labels columns by their real type, using the header when the values are too dirty", () => {
+    render(<DataPreview dataset={imported} health={getHealth(imported)} />);
+    // A header reads "<name><type>"; "Telefone" is both a name and a type here.
+    const header = (name: RegExp) => screen.getByRole("columnheader", { name });
+    expect(header(/^Nome/)).toHaveTextContent(/^NomeTexto/);
+    expect(header(/^Telefone/)).toHaveTextContent(/^TelefoneTelefone/);
+    expect(header(/^Qtd/)).toHaveTextContent(/^QtdNúmero/);
+    // One value is too few to say anything: that is the honest "unknown".
+    expect(header(/^Extra/)).toHaveTextContent(/^ExtraDesconhecido/);
+  });
+});

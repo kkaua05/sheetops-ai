@@ -666,6 +666,21 @@ test.describe("Faster workflows", () => {
     expect(problems).toEqual([]);
   });
 
+  test("the table names each column's type instead of showing 'Desconhecido'", async ({ page }) => {
+    await page.route("**/api/ai/status*", (route) => route.fulfill({ json: { configured: false, message: "off" } }));
+    await page.goto("/workspace");
+    await page.getByRole("button", { name: "Usar planilha de exemplo" }).click();
+    await expect(page.getByRole("heading", { name: "exemplo-clientes.csv" })).toBeVisible();
+
+    const header = (name: RegExp) => page.locator("table").last().getByRole("columnheader", { name });
+    await expect(header(/^Nome/)).toContainText("Texto");
+    // Dirty values, so the header decides: these used to read "Desconhecido".
+    await expect(header(/^Telefone/)).toContainText("Telefone");
+    await expect(header(/^CPF/)).toContainText("Documento");
+    await expect(header(/^Data de cadastro/)).toContainText("Data");
+    await expect(page.locator("table").last().getByText("Desconhecido")).toHaveCount(0);
+  });
+
   test("the command palette navigates, filters without accents and closes with Escape", async ({ page }) => {
     await page.goto("/workspace");
     await expect(page.getByText("Arraste sua planilha aqui")).toBeVisible();

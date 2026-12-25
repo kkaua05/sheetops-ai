@@ -32,6 +32,7 @@ import { useWorkspace } from "@/components/workspace/workspace-context";
 import { useToast } from "@/components/ui/toast";
 import { TYPE_LABELS } from "@/components/workspace/labels";
 import { SaveRecipeButton } from "@/components/workspace/recipes-panel";
+import { effectiveColumnType } from "@/lib/profiler/column-type";
 import {
   Badge,
   Button,
@@ -282,7 +283,7 @@ export function QualityPanel({ dataset }: { dataset: Dataset }) {
                     <tr key={column.columnId} className="border-t border-border">
                       <td className="whitespace-nowrap px-3 py-2 font-medium">{column.name}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
-                        {TYPE_LABELS[column.inferredType] ?? column.inferredType}
+                        {TYPE_LABELS[effectiveColumnType(column.name, column.inferredType)] ?? column.inferredType}
                       </td>
                       <td className="min-w-40 px-3 py-2">
                         <div className="flex items-center gap-2">

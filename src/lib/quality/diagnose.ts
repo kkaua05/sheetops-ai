@@ -24,6 +24,7 @@ import { isValidCnpj } from "@/lib/validation/cnpj";
 import { isValidPhoneBr } from "@/lib/validation/phone";
 import { parseDate } from "@/lib/validation/dates";
 import { restoreNumericDocument } from "@/lib/validation/document";
+import { effectiveColumnType } from "@/lib/profiler/column-type";
 
 export interface FixSuggestion {
   /** Stable identifier, e.g. `phone`. One fix per kind per dataset. */
@@ -55,18 +56,6 @@ export interface QualityDiagnosis {
 
 /** Columns whose header suggests a person/place name, for title-casing. */
 const NAME_LIKE = /^(nome|name|cliente|contato|respons|cidade|city|munic|bairro|rua|logradouro|endere|estado)/i;
-
-/**
- * Header hints, used when the VALUES are too dirty for the profiler to infer a
- * type (it needs 80% valid values) — which is exactly when cleaning matters.
- * Anchored on word boundaries so "Dados" is not read as a date column.
- */
-const TYPE_HINTS: Array<{ type: "phone" | "document" | "date" | "email"; pattern: RegExp }> = [
-  { type: "email", pattern: /(^|[^a-z])e-?mail([^a-z]|$)/i },
-  { type: "phone", pattern: /(^|[^a-z])(telefone|celular|fone|whatsapp|phone|tel)([^a-z]|$)/i },
-  { type: "document", pattern: /(^|[^a-z])(cpf|cnpj|documento)([^a-z]|$)/i },
-  { type: "date", pattern: /(^|[^a-z])(data|date|dt)([^a-z]|$)|nascimento|vencimento|emiss[aã]o|cadastro/i },
-];
 
 /** A column is "mostly empty" when more than this share of rows is blank. */
 const MOSTLY_EMPTY_RATIO = 0.2;
@@ -143,13 +132,8 @@ export function diagnoseDataset(dataset: Dataset, profile: DatasetProfile): Qual
   const inferred = new Map(profile.columns.map((column) => [column.columnId, column.inferredType]));
 
   /** Inferred type when the profiler is sure; otherwise a hint from the header. */
-  const typeOf = (column: DatasetColumn): string => {
-    const type = inferred.get(column.id) ?? "unknown";
-    // Only a confident SEMANTIC type wins over the header ("number" or "string"
-    // say little: a phone column full of digits is inferred as "number").
-    if (type === "phone" || type === "document" || type === "date" || type === "email") return type;
-    return TYPE_HINTS.find((hint) => hint.pattern.test(column.name))?.type ?? type;
-  };
+  const typeOf = (column: DatasetColumn): string =>
+    effectiveColumnType(column.name, inferred.get(column.id) ?? "unknown");
   const ofType = (...types: string[]) => dataset.columns.filter((column) => types.includes(typeOf(column)));
 
   const safe: FixSuggestion[] = [];
