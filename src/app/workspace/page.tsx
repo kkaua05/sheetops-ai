@@ -147,6 +147,21 @@ function WorkspaceShell() {
     return list;
   }, [openPicker, loadSample, activeDataset, exportAs, datasetOrder, datasets, activeDatasetId, setActiveDataset, canUndo, canRedo, undo, redo, themeReady, theme, toggleTheme]);
 
+  // "/workspace?exemplo=1" (the landing page's "Testar com exemplo") opens with
+  // the sample already imported. Read in an effect, never at render: the first
+  // render must match the server's. The parameter is removed straight away so a
+  // reload does not import it again; the ref covers StrictMode's second run.
+  const sampleRequested = React.useRef(false);
+  React.useEffect(() => {
+    if (sampleRequested.current) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("exemplo")) return;
+    sampleRequested.current = true;
+    url.searchParams.delete("exemplo");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    void loadSample();
+  }, [loadSample]);
+
   // Keyboard shortcuts. The handler reads the latest actions through a ref so
   // the listener is attached once instead of on every state change.
   const shortcutRef = React.useRef({ undo, redo, openPicker });

@@ -10,20 +10,20 @@ import Link from "next/link";
 import { Button } from "@/components/ui/primitives";
 import { Reveal } from "@/components/ui/reveal";
 import { SiteHeader } from "@/components/marketing/site-header";
+import { BEFORE_AFTER_EXAMPLES } from "@/lib/marketing/before-after";
 import {
   ArrowRight,
+  Bookmark,
   Check,
   FileSpreadsheet,
   GitCompareArrows,
   Layers,
   LockKeyhole,
-  Rows3,
   Scale,
   ShieldCheck,
   Sparkles,
   Table2,
   Wand2,
-  WandSparkles,
 } from "lucide-react";
 
 const CHECKLIST = [
@@ -36,27 +36,39 @@ const CHECKLIST = [
 const FEATURES = [
   {
     number: "01",
-    icon: Wand2,
-    title: "Limpeza com IA",
-    description: "Detecte inconsistências, campos vazios e problemas estruturais a partir de instruções em linguagem natural.",
+    icon: ShieldCheck,
+    title: "Correção em 1 clique",
+    description: "Veja o que está errado, com a quantidade exata de cada problema, e corrija tudo com um clique. Funciona sem IA.",
   },
   {
     number: "02",
+    icon: Wand2,
+    title: "Limpeza com IA",
+    description: "Descreva o que quer em português e revise o plano antes de aplicar. A IA nunca vê o conteúdo das células, só nomes de colunas e contagens.",
+  },
+  {
+    number: "03",
     icon: Layers,
     title: "Consolidação",
     description: "Combine múltiplas planilhas em uma única estrutura, preservando a origem de cada registro.",
   },
   {
-    number: "03",
+    number: "04",
     icon: GitCompareArrows,
     title: "Comparação",
-    description: "Identifique linhas adicionadas, removidas e alteradas entre dois arquivos em segundos.",
+    description: "Identifique linhas adicionadas, removidas e alteradas entre dois arquivos, e quais campos mudaram.",
   },
   {
-    number: "04",
+    number: "05",
     icon: Scale,
     title: "Reconciliação",
-    description: "Cruze valores entre fontes distintas usando uma chave comum e tolerância explícita.",
+    description: "Cruze valores entre fontes distintas usando uma chave comum e tolerância explícita em centavos.",
+  },
+  {
+    number: "06",
+    icon: Bookmark,
+    title: "Receitas reutilizáveis",
+    description: "Salve uma limpeza e reaplique em qualquer arquivo novo com um clique, mesmo com as colunas em outra ordem.",
   },
 ];
 
@@ -99,18 +111,22 @@ export default function Home() {
             Limpe, valide, consolide, compare e reconcilie arquivos XLSX e CSV em um fluxo rápido, local e seguro.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link href="/workspace">
+            <Link href="/workspace?exemplo=1">
               <Button size="lg" className="gap-2">
+                <Sparkles className="size-4" aria-hidden="true" />
+                Testar com exemplo
+              </Button>
+            </Link>
+            <Link href="/workspace">
+              <Button size="lg" variant="outline" className="gap-2">
                 Começar análise
                 <ArrowRight className="size-4" aria-hidden="true" />
               </Button>
             </Link>
-            <Link href="/workspace">
-              <Button size="lg" variant="outline">
-                Explorar workspace
-              </Button>
-            </Link>
           </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            O exemplo abre uma lista de clientes bagunçada já importada: nada para enviar.
+          </p>
           <ul className="mt-9 grid max-w-lg gap-3 text-sm text-muted-foreground sm:grid-cols-2">
             {CHECKLIST.map((item) => (
               <li key={item} className="flex items-center gap-2">
@@ -129,42 +145,36 @@ export default function Home() {
             <div className="flex items-center justify-between border-b border-border px-3 pb-3">
               <div className="flex items-center gap-2">
                 <div className="size-2 rounded-full bg-primary" />
-                <span className="text-xs font-medium">Visão geral</span>
+                <span className="text-xs font-medium">Antes e depois</span>
               </div>
               <span className="rounded-full bg-primary/10 px-2 py-1 text-[10px] font-medium text-primary">
-                Processamento local
+                {BEFORE_AFTER_EXAMPLES.length} correções automáticas
               </span>
             </div>
-            <div className="grid gap-3 p-3 sm:grid-cols-3">
-              <div className="rounded-lg bg-muted p-3">
-                <Rows3 className="size-4 text-primary" aria-hidden="true" />
-                <p className="mt-4 text-[11px] text-muted-foreground">Linhas</p>
-                <p className="text-xl font-semibold tabular-nums">12.480</p>
+            <div className="p-3">
+              <div className="grid grid-cols-[4.5rem_1fr_1fr] gap-x-3 px-3 pb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <span>Coluna</span>
+                <span>Como veio</span>
+                <span>Como fica</span>
               </div>
-              <div className="rounded-lg bg-muted p-3">
-                <Table2 className="size-4 text-primary" aria-hidden="true" />
-                <p className="mt-4 text-[11px] text-muted-foreground">Colunas</p>
-                <p className="text-xl font-semibold tabular-nums">18</p>
-              </div>
-              <div className="rounded-lg bg-primary p-3 text-primary-foreground">
-                <WandSparkles className="size-4" aria-hidden="true" />
-                <p className="mt-4 text-[11px] text-primary-foreground/70">Saúde dos dados</p>
-                <p className="text-xl font-semibold tabular-nums">92/100</p>
-              </div>
-            </div>
-            <div className="mx-3 mb-3 overflow-hidden rounded-lg border border-border">
-              <div className="grid grid-cols-3 border-b border-border bg-muted px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                <span>Cliente</span>
-                <span>Plano</span>
-                <span>Status</span>
-              </div>
-              {["Ana Souza", "Bruno Lima", "Carla Mendes"].map((name, index) => (
-                <div key={name} className="grid grid-cols-3 border-b border-border/70 px-3 py-3 text-xs last:border-0">
-                  <span>{name}</span>
-                  <span className="tabular-nums">{index === 1 ? "420MB" : "220MB"}</span>
-                  <span className="text-primary">Validado</span>
-                </div>
-              ))}
+              <ul className="overflow-hidden rounded-lg border border-border" aria-label="Exemplos de correções">
+                {BEFORE_AFTER_EXAMPLES.map((example) => (
+                  <li
+                    key={example.column}
+                    className="grid grid-cols-[4.5rem_1fr_1fr] items-center gap-x-3 border-b border-border/70 px-3 py-3 text-xs last:border-0"
+                    title={example.fix}
+                  >
+                    <span className="font-medium text-muted-foreground">{example.column}</span>
+                    <span className="whitespace-pre truncate font-mono text-[11px] text-muted-foreground line-through decoration-destructive/50">
+                      {example.before}
+                    </span>
+                    <span className="truncate font-mono text-[11px] font-semibold text-primary">{example.after}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 px-1 text-[11px] text-muted-foreground">
+                Linhas reais da planilha de exemplo. Cada correção mostra quantos valores altera antes de você aplicar.
+              </p>
             </div>
           </div>
           <div className="absolute -bottom-5 -left-5 hidden items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs shadow-lg sm:flex">
@@ -183,7 +193,7 @@ export default function Home() {
           <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Um fluxo completo para seus dados</h2>
         </Reveal>
 
-        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map((feature, i) => (
             <Reveal key={feature.title} delay={i * 90}>
               <div className="group h-full rounded-xl border border-border bg-card p-6 transition-[border-color,box-shadow] duration-300 hover:border-border-hover hover:shadow-[0_16px_40px_rgba(34,197,94,0.08)]">

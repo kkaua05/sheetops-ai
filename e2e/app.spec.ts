@@ -25,6 +25,47 @@ test.describe("Home page", () => {
   });
 });
 
+test.describe("Landing page demo and discoverability", () => {
+  test("'Testar com exemplo' opens the workspace with the sample already imported, once", async ({ page }) => {
+    await page.route("**/api/ai/status*", (route) => route.fulfill({ json: { configured: false, message: "off" } }));
+    await page.goto("/");
+    await page.getByRole("link", { name: "Testar com exemplo" }).click();
+
+    await expect(page.getByRole("heading", { name: "exemplo-clientes.csv" })).toBeVisible();
+    // The parameter is consumed, so a reload does not import it a second time.
+    await expect(page).toHaveURL(/\/workspace$/);
+    await page.reload();
+    await expect(page.getByText("Arraste sua planilha aqui")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "exemplo-clientes.csv" })).toHaveCount(0);
+  });
+
+  test("the before/after panel shows the real sample values", async ({ page }) => {
+    await page.goto("/");
+    const examples = page.getByRole("list", { name: "Exemplos de correções" });
+    await expect(examples.getByText("(11) 98765-4321")).toBeVisible();
+    await expect(examples.getByText("529.982.247-25")).toBeVisible();
+    await expect(page.getByText("5 correções automáticas")).toBeVisible();
+  });
+
+  test("publishes the link preview, icons, robots.txt and sitemap", async ({ page, request }) => {
+    await page.goto("/");
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", /SheetOps AI/);
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", /opengraph-image/);
+    await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute("content", "summary_large_image");
+    await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute("href", /icon/);
+
+    const og = await request.get("/opengraph-image");
+    expect(og.status()).toBe(200);
+    expect(og.headers()["content-type"]).toContain("image/png");
+
+    const robots = await (await request.get("/robots.txt")).text();
+    expect(robots).toContain("Disallow: /api/");
+    expect(robots).toMatch(/Sitemap: https?:\/\/.+\/sitemap\.xml/);
+    const sitemap = await (await request.get("/sitemap.xml")).text();
+    expect(sitemap).toContain("/workspace");
+  });
+});
+
 test.describe("Workspace", () => {
   test("shows the module navigation", async ({ page }) => {
     await page.goto("/workspace");

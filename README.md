@@ -3,7 +3,7 @@
 > Plataforma inteligente e segura para limpeza, validação, consolidação,
 > comparação e transformação de planilhas XLSX e CSV.
 
-[![Qualidade](https://img.shields.io/badge/qualidade-364%20testes%20aprovados-16a34a?style=for-the-badge)](package.json)
+[![Qualidade](https://img.shields.io/badge/qualidade-testes%20automatizados-16a34a?style=for-the-badge)](.github/workflows/ci.yml)
 [![Next.js](https://img.shields.io/badge/Next.js-16-111827?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
 [![Licença](https://img.shields.io/badge/licença-privada-lightgrey?style=for-the-badge)](#licença)
@@ -142,7 +142,7 @@ e2e/                    Testes de navegador com Playwright
 
 ### Pré-requisitos
 
-- Node.js 20 ou superior
+- Node.js 22 ou superior (versão usada no CI)
 - npm 10 ou superior
 - Chave da API Groq somente se o planejamento por IA for utilizado
 
@@ -163,6 +163,10 @@ Copie `.env.example` para `.env.local` e informe a chave exclusivamente no servi
 ```env
 GROQ_API_KEY=sua_chave_groq
 # GROQ_MODEL=openai/gpt-oss-120b
+
+# Endereço público do site (só a origem). Usado no sitemap, no robots.txt e na
+# prévia ao compartilhar o link. Defina em produção.
+# SITE_URL=https://seu-dominio.com
 ```
 
 Reinicie o servidor (`npm run dev`) após alterar o arquivo. Para confirmar a conexão, abra
