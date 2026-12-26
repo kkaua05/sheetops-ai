@@ -36,6 +36,9 @@ export const LIMITS = {
    */
   MAX_CELL_TEXT_LENGTH: 32_767,
 
+  /** Most columns one "split into columns" operation may create. */
+  MAX_SPLIT_PARTS: 10,
+
   /** Maximum number of columns accepted per file. */
   MAX_COLUMNS: 100,
 

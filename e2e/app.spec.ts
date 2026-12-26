@@ -708,6 +708,37 @@ test.describe("Quality, recipes and reports", () => {
     await expect(table.getByRole("cell", { name: "Ação Center", exact: true })).toBeVisible();
   });
 
+  test("splits a column into several, moves and deletes columns, and undoes each step", async ({ page }) => {
+    await withoutAiNetwork(page);
+    await page.goto("/workspace");
+    await importCsv(page, "equipe.csv", ["Nome,Cargo,Ramal", "Ana Lima,Dev,101", "Bruno Dias,QA,102"].join(nl));
+    await page.getByRole("button", { name: "Qualidade" }).click();
+    const headers = (visible: import("@playwright/test").Page) => visible.locator("table").last().locator("thead th");
+
+    await page.getByRole("button", { name: "Dividir Nome em colunas" }).click();
+    await page.getByLabel("Separador").fill(" ");
+    await expect(page.getByText("Cria 2 coluna(s): Nome 1, Nome 2.")).toBeVisible();
+    await page.getByRole("button", { name: "Dividir em colunas", exact: true }).click();
+
+    await page.getByRole("button", { name: "Mover Ramal para a esquerda" }).click();
+    await page.getByRole("button", { name: "Excluir coluna Cargo" }).click();
+    await page.getByRole("button", { name: "Confirmar exclusão" }).click();
+
+    await page.getByRole("button", { name: "Visão geral" }).click();
+    await expect(headers(page)).toContainText(["#", "Nome", "Nome 1", "Nome 2", "Ramal"]);
+    await expect(headers(page).filter({ hasText: "Cargo" })).toHaveCount(0);
+    const table = page.locator("table").last();
+    await expect(table.getByRole("cell", { name: "Lima", exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "Dias", exact: true })).toBeVisible();
+
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+z");
+    // "#" is the row-number header, then the three original columns again.
+    await expect(headers(page)).toHaveCount(4);
+    await expect(headers(page)).toContainText(["#", "Nome", "Cargo", "Ramal"]);
+  });
+
   test("crosses two files by a key (PROCV) even when the CPF is punctuated differently", async ({ page }) => {
     await withoutAiNetwork(page);
     await page.goto("/workspace");

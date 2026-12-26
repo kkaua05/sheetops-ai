@@ -56,6 +56,9 @@ const OPERATION_LABELS: Record<Operation["type"], string> = {
   FIND_REPLACE: "Localizar e substituir",
   REMOVE_ACCENTS: "Remover acentos",
   FILL_EMPTY: "Preencher vazios",
+  DELETE_COLUMNS: "Excluir colunas",
+  MOVE_COLUMN: "Mover coluna",
+  SPLIT_TO_COLUMNS: "Dividir em colunas",
   MAP_COLUMNS: "Mapear colunas",
   MERGE_DATASETS: "Consolidar datasets",
   COMPARE_DATASETS: "Comparar datasets",
@@ -68,6 +71,7 @@ const DESTRUCTIVE: ReadonlySet<Operation["type"]> = new Set([
   "DROP_FULLY_EMPTY_ROWS",
   "FILTER_ROWS",
   "VALIDATE_EMAIL",
+  "DELETE_COLUMNS",
 ]);
 
 /** Browser-side wait; the server enforces its own, shorter, deadline. */

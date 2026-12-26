@@ -25,6 +25,9 @@ export const OPERATION_TYPES = [
   "FIND_REPLACE",
   "REMOVE_ACCENTS",
   "FILL_EMPTY",
+  "DELETE_COLUMNS",
+  "MOVE_COLUMN",
+  "SPLIT_TO_COLUMNS",
   "MAP_COLUMNS",
   "MERGE_DATASETS",
   "COMPARE_DATASETS",
@@ -186,6 +189,31 @@ export interface FillEmptyOperation extends BaseOperation {
   value: string;
 }
 
+export interface DeleteColumnsOperation extends BaseOperation {
+  type: "DELETE_COLUMNS";
+  columns: ColumnTarget[];
+}
+
+export interface MoveColumnOperation extends BaseOperation {
+  type: "MOVE_COLUMN";
+  columnId: string;
+  columnName: string;
+  /** New 1-based position of the column (1 = first). */
+  toPosition: number;
+}
+
+export interface SplitToColumnsOperation extends BaseOperation {
+  type: "SPLIT_TO_COLUMNS";
+  columnId: string;
+  columnName: string;
+  /** Text that separates the parts (plain text, not a pattern). */
+  delimiter: string;
+  /** At most this many new columns; the rest of the text stays in the last one. */
+  maxParts: number;
+  /** Keep the original column next to the new ones. */
+  keepOriginal: boolean;
+}
+
 export interface MapColumnsOperation extends BaseOperation {
   type: "MAP_COLUMNS";
   /** Source column id -> target column name. */
@@ -247,6 +275,9 @@ export type Operation =
   | FindReplaceOperation
   | RemoveAccentsOperation
   | FillEmptyOperation
+  | DeleteColumnsOperation
+  | MoveColumnOperation
+  | SplitToColumnsOperation
   | MapColumnsOperation
   | MergeDatasetsOperation
   | CompareDatasetsOperation

@@ -29,6 +29,10 @@ export interface ProcessingResult {
   rowsRemoved: number;
   /** Number of rows added (e.g. merge). */
   rowsAdded: number;
+  /** Columns created (e.g. by splitting one into several). Absent means none. */
+  columnsAdded?: number;
+  /** Columns deleted. Absent means none. */
+  columnsRemoved?: number;
   /** Warnings emitted during processing. */
   warnings: ProcessingWarning[];
   /** Detailed cell changes (bounded for memory safety). */

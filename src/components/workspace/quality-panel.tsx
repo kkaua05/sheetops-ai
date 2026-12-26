@@ -33,6 +33,7 @@ import { useToast } from "@/components/ui/toast";
 import { TYPE_LABELS } from "@/components/workspace/labels";
 import { SaveRecipeButton } from "@/components/workspace/recipes-panel";
 import { TextTools } from "@/components/workspace/text-tools";
+import { ColumnTools } from "@/components/workspace/column-tools";
 import { effectiveColumnType } from "@/lib/profiler/column-type";
 import {
   Badge,
@@ -261,6 +262,8 @@ export function QualityPanel({ dataset }: { dataset: Dataset }) {
       )}
 
       <TextTools dataset={dataset} />
+
+      <ColumnTools dataset={dataset} />
 
       <Card>
         <CardHeader>

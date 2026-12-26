@@ -102,6 +102,7 @@ function resolve(operation: Operation, columns: ColumnLike[]): Operation {
     case "FIND_REPLACE":
     case "REMOVE_ACCENTS":
     case "FILL_EMPTY":
+    case "DELETE_COLUMNS":
       return { ...operation, columns: resolveTargets(columns, operation.columns) };
 
     case "REMOVE_DUPLICATES":
@@ -112,7 +113,9 @@ function resolve(operation: Operation, columns: ColumnLike[]): Operation {
 
     case "FILTER_ROWS":
     case "SORT_ROWS":
-    case "SPLIT_BY_VALUE": {
+    case "SPLIT_BY_VALUE":
+    case "MOVE_COLUMN":
+    case "SPLIT_TO_COLUMNS": {
       const target = resolveTarget(columns, {
         columnId: operation.columnId,
         columnName: operation.columnName,

@@ -222,6 +222,8 @@ export async function exportChangesReport(input: ChangesReportInput): Promise<Ex
     ["Células alteradas", result.cellsChanged],
     ["Linhas removidas", result.rowsRemoved],
     ["Linhas adicionadas", result.rowsAdded],
+    ["Colunas criadas", result.columnsAdded ?? 0],
+    ["Colunas excluídas", result.columnsRemoved ?? 0],
   ];
   const note = truncationNote(result.changes.length, result.cellsChanged);
   if (note) summary.push(["Aviso", note]);

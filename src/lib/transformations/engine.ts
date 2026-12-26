@@ -20,6 +20,7 @@ import { applyNormalizePhone } from "./normalize-phone";
 import { applyNormalizeDate } from "./normalize-date";
 import { applyMapColumns } from "./map-columns";
 import { applyFillEmpty, applyFindReplace, applyRemoveAccents } from "./text-edit";
+import { applyDeleteColumns, applyMoveColumn, applySplitToColumns } from "./column-ops";
 import { resolveOperationColumns } from "./resolve-columns";
 import { LIMITS } from "@/config/limits";
 import { mergeDatasets, type MergeResult } from "@/lib/merge/merge-datasets";
@@ -69,6 +70,10 @@ const CELL_ONLY_OPERATIONS: ReadonlySet<Operation["type"]> = new Set<Operation["
   "FIND_REPLACE",
   "REMOVE_ACCENTS",
   "FILL_EMPTY",
+  // Columns come and go, but rows keep their number and order.
+  "DELETE_COLUMNS",
+  "MOVE_COLUMN",
+  "SPLIT_TO_COLUMNS",
 ]);
 
 /**
@@ -105,6 +110,12 @@ export function applyOperation(
       return applyRemoveAccents(dataset, operation);
     case "FILL_EMPTY":
       return applyFillEmpty(dataset, operation);
+    case "DELETE_COLUMNS":
+      return applyDeleteColumns(dataset, operation);
+    case "MOVE_COLUMN":
+      return applyMoveColumn(dataset, operation);
+    case "SPLIT_TO_COLUMNS":
+      return applySplitToColumns(dataset, operation);
     case "MERGE_DATASETS":
     case "COMPARE_DATASETS":
     case "RECONCILE_DATASETS":
@@ -229,11 +240,22 @@ export function executePlan(
     }
   });
 
+  // Structural changes are read from the column ids themselves, so they stay
+  // right even when a later operation of the plan failed.
+  const before = new Set(dataset.columns.map((column) => column.id));
+  const after = new Set(current.columns.map((column) => column.id));
+  let columnsAdded = 0;
+  let columnsRemoved = 0;
+  for (const id of after) if (!before.has(id)) columnsAdded += 1;
+  for (const id of before) if (!after.has(id)) columnsRemoved += 1;
+
   return {
     dataset: current,
     cellsChanged,
     rowsRemoved,
     rowsAdded,
+    ...(columnsAdded > 0 && { columnsAdded }),
+    ...(columnsRemoved > 0 && { columnsRemoved }),
     warnings,
     changes,
     cellsAligned,

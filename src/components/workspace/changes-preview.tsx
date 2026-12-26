@@ -85,8 +85,18 @@ export function ChangesPreview({ result }: { result: ProcessingResult }) {
               {formatNumber(result.rowsAdded)} linha{result.rowsAdded === 1 ? "" : "s"} adicionada{result.rowsAdded === 1 ? "" : "s"}
             </Badge>
           )}
+          {(result.columnsAdded ?? 0) > 0 && (
+            <Badge variant="outline">
+              {formatNumber(result.columnsAdded ?? 0)} coluna{result.columnsAdded === 1 ? "" : "s"} criada{result.columnsAdded === 1 ? "" : "s"}
+            </Badge>
+          )}
+          {(result.columnsRemoved ?? 0) > 0 && (
+            <Badge variant="outline">
+              {formatNumber(result.columnsRemoved ?? 0)} coluna{result.columnsRemoved === 1 ? "" : "s"} excluída{result.columnsRemoved === 1 ? "" : "s"}
+            </Badge>
+          )}
           <Badge variant="outline">
-            {formatNumber(result.originalRowCount)} → {formatNumber(result.finalRowCount)} linhas
+            {formatNumber(result.originalRowCount)} →{formatNumber(result.finalRowCount)} linhas
           </Badge>
         </div>
 
