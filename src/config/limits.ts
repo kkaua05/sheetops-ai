@@ -62,6 +62,9 @@ export const LIMITS = {
   /** Maximum number of rows rendered in the data preview table at once. */
   PREVIEW_PAGE_SIZE: 50,
 
+  /** Longest text accepted when a cell is edited by hand in the table. */
+  MAX_EDITED_CELL_LENGTH: 5_000,
+
   /** Maximum number of undo steps retained in the session history. */
   MAX_UNDO_HISTORY: 20,
 

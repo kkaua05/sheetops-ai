@@ -1,6 +1,6 @@
 import * as React from "react";
-import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { DataPreview } from "./data-preview";
 import { getHealth } from "@/lib/quality/analysis";
 import { makeDataset } from "@/tests/fixtures";
@@ -182,5 +182,128 @@ describe("DataPreview - column types", () => {
     expect(header(/^Qtd/)).toHaveTextContent(/^QtdNúmero/);
     // One value is too few to say anything: that is the honest "unknown".
     expect(header(/^Extra/)).toHaveTextContent(/^ExtraDesconhecido/);
+  });
+});
+
+describe("DataPreview - editing cells", () => {
+  const accept = () => vi.fn((): { ok: true } | { ok: false; message: string } => ({ ok: true }));
+  const setupEditable = (onEditCell = accept()) => {
+    render(<DataPreview dataset={dataset} health={getHealth(dataset)} onEditCell={onEditCell} />);
+    return onEditCell;
+  };
+  const cellAt = (row: number, column: number) => within(bodyRows()[row]).getAllByRole("cell")[column];
+  const editor = () => screen.getByRole("textbox", { name: /^Editar / });
+
+  it("is read-only unless the owner offers editing", () => {
+    setup();
+    fireEvent.doubleClick(cellAt(0, 1));
+    expect(screen.queryByRole("textbox", { name: /^Editar / })).not.toBeInTheDocument();
+    expect(cellAt(0, 1)).not.toHaveAttribute("tabindex");
+    expect(screen.queryByText(/clique duas vezes/)).not.toBeInTheDocument();
+  });
+
+  it("opens an editor on double click and saves with Enter, returning to the cell", () => {
+    const onEditCell = setupEditable();
+    fireEvent.doubleClick(cellAt(0, 1));
+    expect(editor()).toHaveValue("João");
+    expect(editor()).toHaveAccessibleName("Editar Nome, linha 1");
+
+    fireEvent.change(editor(), { target: { value: "João Pedro" } });
+    fireEvent.keyDown(editor(), { key: "Enter" });
+
+    expect(onEditCell).toHaveBeenCalledTimes(1);
+    expect(onEditCell).toHaveBeenCalledWith({ rowIndex: 0, columnId: "n", text: "João Pedro" });
+    expect(screen.queryByRole("textbox", { name: /^Editar / })).not.toBeInTheDocument();
+    expect(cellAt(0, 1)).toHaveFocus();
+  });
+
+  it("Escape cancels without saving", () => {
+    const onEditCell = setupEditable();
+    fireEvent.doubleClick(cellAt(1, 1));
+    fireEvent.change(editor(), { target: { value: "outro" } });
+    fireEvent.keyDown(editor(), { key: "Escape" });
+    expect(onEditCell).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: /^Editar / })).not.toBeInTheDocument();
+    expect(cellAt(1, 1)).toHaveFocus();
+  });
+
+  it("clicking away saves, and edits an empty cell as an empty text", () => {
+    const onEditCell = setupEditable();
+    fireEvent.doubleClick(cellAt(2, 2));
+    expect(editor()).toHaveValue("");
+    fireEvent.change(editor(), { target: { value: "5" } });
+    fireEvent.blur(editor());
+    expect(onEditCell).toHaveBeenCalledWith({ rowIndex: 2, columnId: "v", text: "5" });
+  });
+
+  it("does not save twice when Enter closes the editor", () => {
+    const onEditCell = setupEditable();
+    fireEvent.doubleClick(cellAt(0, 1));
+    fireEvent.change(editor(), { target: { value: "X" } });
+    fireEvent.keyDown(editor(), { key: "Enter" });
+    expect(onEditCell).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the editor open with the message when Enter is refused", () => {
+    const onEditCell = vi.fn((): { ok: false; message: string } => ({ ok: false, message: "Texto grande demais." }));
+    setupEditable(onEditCell);
+    fireEvent.doubleClick(cellAt(0, 1));
+    fireEvent.change(editor(), { target: { value: "x".repeat(10) } });
+    fireEvent.keyDown(editor(), { key: "Enter" });
+    expect(screen.getByRole("alert")).toHaveTextContent("Texto grande demais.");
+    expect(editor()).toHaveValue("x".repeat(10));
+    expect(editor()).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("reports a refusal but closes the editor when the user clicks away", () => {
+    const onEditCell = vi.fn((): { ok: false; message: string } => ({ ok: false, message: "Texto grande demais." }));
+    setupEditable(onEditCell);
+    fireEvent.doubleClick(cellAt(0, 1));
+    fireEvent.change(editor(), { target: { value: "x" } });
+    fireEvent.blur(editor());
+    expect(screen.queryByRole("textbox", { name: /^Editar / })).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Texto grande demais.");
+  });
+
+  it("moves between cells with the arrow keys and opens the editor with Enter", () => {
+    const onEditCell = setupEditable();
+    // One tab stop for the whole table.
+    expect(cellAt(0, 1)).toHaveAttribute("tabindex", "0");
+    expect(cellAt(0, 2)).toHaveAttribute("tabindex", "-1");
+    expect(cellAt(1, 1)).toHaveAttribute("tabindex", "-1");
+
+    act(() => cellAt(0, 1).focus());
+    fireEvent.keyDown(cellAt(0, 1), { key: "ArrowDown" });
+    expect(cellAt(1, 1)).toHaveFocus();
+    expect(cellAt(1, 1)).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(cellAt(1, 1), { key: "ArrowRight" });
+    expect(cellAt(1, 2)).toHaveFocus();
+    fireEvent.keyDown(cellAt(1, 2), { key: "ArrowRight" });
+    expect(cellAt(1, 2)).toHaveFocus();
+    fireEvent.keyDown(cellAt(1, 2), { key: "ArrowLeft" });
+    fireEvent.keyDown(cellAt(1, 1), { key: "ArrowUp" });
+    expect(cellAt(0, 1)).toHaveFocus();
+    fireEvent.keyDown(cellAt(0, 1), { key: "ArrowUp" });
+    expect(cellAt(0, 1)).toHaveFocus();
+
+    fireEvent.keyDown(cellAt(0, 1), { key: "Enter" });
+    expect(editor()).toHaveValue("João");
+    expect(onEditCell).not.toHaveBeenCalled();
+  });
+
+  it("sends the real row number even when the rows are filtered or sorted", () => {
+    const onEditCell = setupEditable();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar nas linhas" }), { target: { value: "bruno" } });
+    fireEvent.doubleClick(cellAt(0, 1));
+    fireEvent.change(editor(), { target: { value: "Bruno Lima" } });
+    fireEvent.keyDown(editor(), { key: "Enter" });
+    expect(onEditCell).toHaveBeenCalledWith({ rowIndex: 2, columnId: "n", text: "Bruno Lima" });
+  });
+
+  it("ignores keys typed inside the editor as cell navigation", () => {
+    setupEditable();
+    fireEvent.doubleClick(cellAt(0, 1));
+    fireEvent.keyDown(editor(), { key: "ArrowDown" });
+    expect(editor()).toBeInTheDocument();
   });
 });

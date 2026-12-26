@@ -48,6 +48,7 @@ import { ExportToolbar } from "@/components/workspace/export-toolbar";
 import { ChangesPreview } from "@/components/workspace/changes-preview";
 import { MultiDatasetTools } from "@/components/workspace/multi-dataset-tools";
 import { getHealth } from "@/lib/quality/analysis";
+import { editCell } from "@/lib/table/edit-cell";
 import { QualityPanel } from "@/components/workspace/quality-panel";
 import { RecipesPanel } from "@/components/workspace/recipes-panel";
 import { formatNumber } from "@/lib/utils";
@@ -417,7 +418,7 @@ function OverviewDashboard({
   datasetOrder: string[];
   onOpenQuality: () => void;
 }) {
-  const { lastResult } = useWorkspace();
+  const { lastResult, applyResult } = useWorkspace();
   // Scanning every cell is expensive; recompute only when the dataset changes,
   // not on every unrelated re-render (toasts, theme toggle, ...).
   const health = getHealth(dataset);
@@ -450,8 +451,18 @@ function OverviewDashboard({
       </div>
 
       <ExportToolbar dataset={dataset} />
-      {lastResult && <ChangesPreview result={lastResult} />}
-      <DataPreview dataset={dataset} health={health} result={lastResult} />
+      {lastResult && lastResult.origin !== "manual" && <ChangesPreview result={lastResult} />}
+      <DataPreview
+        dataset={dataset}
+        health={health}
+        result={lastResult}
+        onEditCell={(edit) => {
+          const outcome = editCell(dataset, edit.rowIndex, edit.columnId, edit.text);
+          if (outcome.kind === "error") return { ok: false, message: outcome.message };
+          if (outcome.kind === "changed") applyResult(outcome.result);
+          return { ok: true };
+        }}
+      />
     </div>
   );
 }

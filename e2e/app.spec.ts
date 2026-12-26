@@ -760,6 +760,55 @@ test.describe("Faster workflows", () => {
     await expect(page.locator("h1")).toHaveText("Visão geral");
   });
 
+  test("a cell can be edited by hand, marked with its old value, and undone", async ({ page }) => {
+    await page.goto("/workspace");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "pessoas.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(["nome,cidade", "Ana,Natal", "Bruno,Recife", ""].join("\n")),
+    });
+    await expect(page.getByRole("heading", { name: "pessoas.csv" })).toBeVisible();
+    const table = page.locator("table").last();
+
+    // Double click, type, Enter.
+    await table.getByRole("cell", { name: "Natal", exact: true }).dblclick();
+    const editor = page.getByRole("textbox", { name: "Editar cidade, linha 1" });
+    await expect(editor).toHaveValue("Natal");
+    await editor.fill("Natal - RN");
+    await editor.press("Enter");
+
+    const edited = table.getByRole("cell", { name: "Natal - RN", exact: true });
+    await expect(edited).toBeVisible();
+    await expect(edited).toHaveAttribute("title", 'Antes: "Natal"');
+    await expect(page.getByText("1 célula alterada em 1 linha")).toBeVisible();
+    // A hand edit is not a plan: no "Operações aplicadas" card.
+    await expect(page.getByText("Operações aplicadas")).toHaveCount(0);
+
+    // Ctrl+Z inside the editor is the text field's own undo, not the workspace's.
+    await edited.focus();
+    await edited.press("Enter");
+    const again = page.getByRole("textbox", { name: "Editar cidade, linha 1" });
+    await again.press("Control+z");
+    await expect(again).toBeVisible();
+    await again.press("Escape");
+    await expect(table.getByRole("cell", { name: "Natal - RN", exact: true })).toBeFocused();
+
+    // Keyboard only: arrows to the cell below, Enter, type, Enter.
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Olinda");
+    await page.keyboard.press("Enter");
+    await expect(table.getByRole("cell", { name: "Olinda", exact: true })).toBeVisible();
+
+    // Undo twice brings back the original file.
+    const undo = page.getByRole("button", { name: "Desfazer última alteração" }).first();
+    await undo.click();
+    await expect(table.getByRole("cell", { name: "Recife", exact: true })).toBeVisible();
+    await undo.click();
+    await expect(table.getByRole("cell", { name: "Natal", exact: true })).toBeVisible();
+    await expect(table.locator("td[title^='Antes']")).toHaveCount(0);
+  });
+
   test("files can be switched and removed, and undo/redo work from the keyboard", async ({ page }) => {
     await page.goto("/workspace");
     const input = page.locator('input[type="file"]');

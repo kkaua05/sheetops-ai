@@ -41,6 +41,12 @@ export interface ProcessingResult {
    * unknown: do not point at cells.
    */
   cellsAligned?: boolean;
+  /**
+   * Where the change came from. A hand edit in the table is "manual": it is
+   * undoable and its cell is highlighted like any other, but it does not get the
+   * "Operações aplicadas" summary card. Absent means a plan.
+   */
+  origin?: "plan" | "manual";
   /** Original row count before processing. */
   originalRowCount: number;
   /** Final row count after processing. */

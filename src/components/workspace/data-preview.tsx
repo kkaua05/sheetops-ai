@@ -27,6 +27,7 @@ import { LIMITS } from "@/config/limits";
 import { formatBytes, formatNumber } from "@/lib/utils";
 import { nextSort, viewRows, type SortSpec } from "@/lib/table/view-rows";
 import { describeChangedCells } from "@/lib/table/changed-cells";
+import { useCellEditing, type CellEdit, type CellEditOutcome } from "@/components/workspace/use-cell-editing";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Info, Search, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 
@@ -76,11 +77,14 @@ export function DataPreview({
   dataset,
   health,
   result = null,
+  onEditCell,
 }: {
   dataset: Dataset;
   health: DataHealth;
   /** The last applied plan; its changed cells are marked while it matches `dataset`. */
   result?: ProcessingResult | null;
+  /** When given, cells can be edited by hand; it says whether the edit was accepted. */
+  onEditCell?: (edit: CellEdit) => CellEditOutcome;
 }) {
   const [page, setPage] = React.useState(0);
   const [pageSize, setPageSize] = React.useState<number>(LIMITS.PREVIEW_PAGE_SIZE);
@@ -111,6 +115,7 @@ export function DataPreview({
   const safePage = Math.min(page, totalPages - 1);
   const start = safePage * pageSize;
   const visible = order.slice(start, start + pageSize);
+  const grid = useCellEditing({ dataset, rowOrder: visible, onEditCell });
   const searching = deferredQuery.trim() !== "";
   const filtering = searching || onlyChangedRows !== null;
 
@@ -303,38 +308,50 @@ export function DataPreview({
                       </td>
                       {dataset.columns.map((col) => {
                         const value = row?.[col.id];
+                        const position = { rowIndex, columnId: col.id };
+                        const editingHere =
+                          grid.editing?.rowIndex === rowIndex && grid.editing.columnId === col.id;
+                        const blank = isBlank(value);
                         const marked = highlights?.byRow.get(rowIndex);
                         const wasChanged = marked?.has(col.id) ?? false;
                         // The title is also the cell's accessible description; the
                         // cell's name stays its value.
                         const title = wasChanged ? `Antes: ${formatBefore(marked?.get(col.id))}` : undefined;
-                        const dot = wasChanged ? (
-                          <span
-                            className="absolute right-1 top-1 size-1.5 rounded-full bg-primary"
-                            aria-hidden="true"
-                          />
-                        ) : null;
-                        return isBlank(value) ? (
-                          <td key={col.id} className={cn("px-3 py-3", wasChanged && CHANGED_CELL_CLASS)} title={title}>
-                            <span
-                              className="inline-block rounded bg-warning/10 px-1.5 text-xs text-warning"
-                              title={title ? `${title} · agora vazia` : "Célula vazia"}
-                            >
-                              vazio
-                            </span>
-                            {dot}
-                          </td>
-                        ) : (
+                        return (
                           <td
                             key={col.id}
-                            title={title}
+                            title={editingHere ? undefined : title}
+                            {...grid.cellProps(position)}
                             className={cn(
-                              "max-w-[240px] truncate whitespace-nowrap px-3 py-3",
-                              wasChanged && CHANGED_CELL_CLASS,
+                              "px-3 py-3",
+                              !blank && !editingHere && "max-w-[240px] truncate whitespace-nowrap",
+                              editingHere && "p-1.5",
+                              wasChanged && !editingHere && CHANGED_CELL_CLASS,
+                              grid.editable && !editingHere && "cursor-cell",
                             )}
                           >
-                            {formatCell(value ?? null)}
-                            {dot}
+                            {editingHere ? (
+                              <input
+                                type="text"
+                                {...grid.inputProps(col.name)}
+                                className="h-8 w-full min-w-[8rem] rounded-md border border-primary bg-background px-2 text-sm outline-none ring-2 ring-primary/30"
+                              />
+                            ) : blank ? (
+                              <span
+                                className="inline-block rounded bg-warning/10 px-1.5 text-xs text-warning"
+                                title={title ? `${title} · agora vazia` : "Célula vazia"}
+                              >
+                                vazio
+                              </span>
+                            ) : (
+                              formatCell(value ?? null)
+                            )}
+                            {wasChanged && !editingHere && (
+                              <span
+                                className="absolute right-1 top-1 size-1.5 rounded-full bg-primary"
+                                aria-hidden="true"
+                              />
+                            )}
                           </td>
                         );
                       })}
@@ -345,6 +362,17 @@ export function DataPreview({
             </tbody>
           </table>
         </div>
+
+        {grid.error && (
+          <p role="alert" className="text-sm text-destructive">
+            {grid.error}
+          </p>
+        )}
+        {grid.editable && (
+          <p className="text-xs text-muted-foreground">
+            Para editar uma célula, clique duas vezes nela ou use as setas e Enter. Esc cancela e Ctrl+Z desfaz.
+          </p>
+        )}
 
         {/* Pagination */}
         <div className="flex flex-wrap items-center justify-between gap-2">
