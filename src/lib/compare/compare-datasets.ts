@@ -18,7 +18,7 @@ import { LIMITS } from "@/config/limits";
 import { cellToKey } from "@/lib/utils";
 import { normalizePhoneBr } from "@/lib/validation/phone";
 
-type Normalize = CompareDatasetsOperation["normalize"];
+export type Normalize = CompareDatasetsOperation["normalize"];
 
 export interface CompareOptions {
   keyColumns: string[];
@@ -28,7 +28,7 @@ export interface CompareOptions {
 const columnNameKey = (name: string): string => name.trim().toLowerCase();
 
 /** Resolve a key column reference (id or header name) to a column id. */
-function resolveColumnId(dataset: Dataset, reference: string): string {
+export function resolveColumnId(dataset: Dataset, reference: string): string {
   if (dataset.columns.some((column) => column.id === reference)) return reference;
   return (
     dataset.columns.find(
@@ -38,7 +38,7 @@ function resolveColumnId(dataset: Dataset, reference: string): string {
 }
 
 /** Normalize a single key fragment according to the requested flags. */
-function normalizeKeyText(raw: string, normalize?: Normalize): string {
+export function normalizeKeyText(raw: string, normalize?: Normalize): string {
   let text = raw;
   if (normalize?.trim) text = text.trim();
   if (normalize?.caseInsensitive) text = text.toLowerCase();

@@ -31,6 +31,8 @@ import type { Dataset } from "@/types/dataset";
 import type { ComparisonResult, ReconciliationResult } from "@/types/results";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { useImport } from "@/components/workspace/import-context";
+import { ErrorMessage, Metric, SelectField } from "@/components/workspace/multi-dataset-ui";
+import { JoinTool } from "@/components/workspace/join-tool";
 import {
   Badge,
   Button,
@@ -54,7 +56,7 @@ const VISIBLE_ROWS = 20;
 const COPY: Record<Mode, { title: string; description: string }> = {
   merge: {
     title: "Consolidar arquivos",
-    description: "Combine dois ou mais datasets em um único arquivo.",
+    description: "Empilhe arquivos em um só ou cruze dois arquivos por uma chave, como um PROCV.",
   },
   compare: {
     title: "Comparar datasets",
@@ -70,56 +72,6 @@ const normalizeName = (name: string): string => name.trim().toLowerCase();
 
 /** Keys join several columns with NUL; show them readably. */
 const displayKey = (key: string): string => key.split("\u0000").join(" · ") || "(vazio)";
-
-function SelectField({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: Array<{ value: string; label: string }>;
-}) {
-  return (
-    <label className="flex flex-col gap-1.5 text-sm">
-      <span className="font-medium">{label}</span>
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-10 rounded-[10px] border border-input bg-card px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-      >
-        <option value="">Selecione...</option>
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function Metric({ label, value, tone = "" }: { label: string; value: string | number; tone?: string }) {
-  return (
-    <div className="rounded-xl border border-border/80 bg-card p-4 shadow-[0_8px_30px_rgba(35,55,40,0.04)]">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`mt-1 text-xl font-semibold ${tone}`}>{value}</p>
-    </div>
-  );
-}
-
-function ErrorMessage({ message }: { message: string }) {
-  return (
-    <p
-      role="alert"
-      className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
-    >
-      {message}
-    </p>
-  );
-}
 
 function EmptyState({ onImport }: { onImport: () => void }) {
   return (
@@ -681,6 +633,39 @@ function PairTools({ mode, available }: { mode: "compare" | "reconcile"; availab
   );
 }
 
+/** Consolidate has two ways to combine files: stack their rows, or cross them by a key. */
+function MergeSection({ available }: { available: Dataset[] }) {
+  const [kind, setKind] = React.useState<"stack" | "join">("stack");
+  const choices = [
+    { value: "stack", label: "Empilhar arquivos", hint: "Soma as linhas de arquivos com as mesmas colunas." },
+    { value: "join", label: "Cruzar por chave (PROCV)", hint: "Traz colunas de um arquivo para outro." },
+  ] as const;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div role="group" aria-label="Como combinar os arquivos" className="grid gap-2 sm:grid-cols-2">
+        {choices.map((choice) => (
+          <button
+            key={choice.value}
+            type="button"
+            aria-pressed={kind === choice.value}
+            onClick={() => setKind(choice.value)}
+            className={`rounded-xl border p-4 text-left transition-colors ${
+              kind === choice.value
+                ? "border-primary/50 bg-primary/10"
+                : "border-border/80 hover:border-primary/30 hover:bg-accent/40"
+            }`}
+          >
+            <span className="block text-sm font-medium">{choice.label}</span>
+            <span className="block text-xs text-muted-foreground">{choice.hint}</span>
+          </button>
+        ))}
+      </div>
+      {kind === "stack" ? <MergeTool available={available} /> : <JoinTool available={available} />}
+    </div>
+  );
+}
+
 export function MultiDatasetTools({ mode }: MultiDatasetToolsProps) {
   const { datasets, datasetOrder } = useWorkspace();
   const available = datasetOrder.map((id) => datasets[id]).filter((dataset): dataset is Dataset => Boolean(dataset));
@@ -705,7 +690,7 @@ export function MultiDatasetTools({ mode }: MultiDatasetToolsProps) {
       {available.length < 2 ? (
         <EmptyState onImport={openImport} />
       ) : mode === "merge" ? (
-        <MergeTool available={available} />
+        <MergeSection available={available} />
       ) : (
         <PairTools mode={mode} available={available} />
       )}

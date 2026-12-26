@@ -669,6 +669,33 @@ test.describe("Quality, recipes and reports", () => {
     await expect(page.locator("table").last().getByRole("cell", { name: "Carlos", exact: true })).toBeVisible();
   });
 
+  test("crosses two files by a key (PROCV) even when the CPF is punctuated differently", async ({ page }) => {
+    await withoutAiNetwork(page);
+    await page.goto("/workspace");
+    await page.locator('input[type="file"]').setInputFiles([
+      { name: "clientes.csv", mimeType: "text/csv", buffer: Buffer.from(["cpf,nome", "529.982.247-25,Ana", "111.444.777-35,Bruno", "390.533.447-05,Carla", ""].join(nl)) },
+      { name: "pedidos.csv", mimeType: "text/csv", buffer: Buffer.from(["cpf,valor", "52998224725,100", "11144477735,250", ""].join(nl)) },
+    ]);
+    await expect(page.getByRole("heading", { name: "pedidos.csv" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Consolidar" }).click();
+    await page.getByRole("button", { name: /Cruzar por chave/ }).click();
+    await expect(page.getByLabel("Chave no arquivo A")).toHaveValue(/cpf/);
+    await page.getByRole("button", { name: "Cruzar arquivos" }).click();
+
+    await expect(page.getByRole("main").getByRole("status").first()).toContainText("clientes + pedidos criado com 3 linhas");
+    await expect(page.getByText(/1 linha do arquivo A não encontrou correspondência/)).toBeVisible();
+    // The keys that were not found are listed, to diagnose how they are written.
+    await expect(page.getByText("390.533.447-05")).toBeVisible();
+
+    // The result is a new open file with the brought column filled in.
+    await page.getByRole("button", { name: "Visão geral" }).click();
+    await expect(page.getByRole("heading", { name: "clientes + pedidos" })).toBeVisible();
+    const table = page.locator("table").last();
+    await expect(table.getByRole("columnheader", { name: /^valor/ })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "250", exact: true })).toBeVisible();
+  });
+
   test("compares two files, shows what changed and downloads the report", async ({ page }) => {
     await page.goto("/workspace");
     await page.locator('input[type="file"]').setInputFiles([
