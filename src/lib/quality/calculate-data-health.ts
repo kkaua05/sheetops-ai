@@ -5,7 +5,7 @@
  * dataset completeness.
  */
 
-import type { Dataset } from "@/types/dataset";
+import type { Dataset, InferredType } from "@/types/dataset";
 import { detectIssues, summarizeIssues } from "@/lib/profiler/detect-issues";
 import { isEmptyValue } from "@/lib/utils";
 
@@ -26,8 +26,11 @@ function labelFor(score: number): DataHealth["label"] {
 /**
  * Compute a 0-100 data health score for a dataset.
  */
-export function calculateDataHealth(dataset: Dataset): DataHealth {
-  const issues = detectIssues(dataset);
+export function calculateDataHealth(
+  dataset: Dataset,
+  inferredTypes?: ReadonlyMap<string, InferredType>,
+): DataHealth {
+  const issues = detectIssues(dataset, inferredTypes);
   const summary = summarizeIssues(issues);
 
   // Completeness: fraction of non-empty cells.

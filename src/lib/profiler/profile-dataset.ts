@@ -42,10 +42,20 @@ function numericMinMax(values: number[]): { min: number; max: number } | undefin
   return { min, max };
 }
 
+/**
+ * Smallest and largest text in the default sort order (UTF-16 code units, the
+ * order `<` uses). One pass: sorting every column just to read its two ends is
+ * a real cost on 50,000 rows.
+ */
 function stringMinMax(values: string[]): { min: string; max: string } | undefined {
   if (values.length === 0) return undefined;
-  const sorted = [...values].sort();
-  return { min: sorted[0], max: sorted[sorted.length - 1] };
+  let min = values[0];
+  let max = values[0];
+  for (const value of values) {
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return { min, max };
 }
 
 /**

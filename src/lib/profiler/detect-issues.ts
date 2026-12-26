@@ -5,7 +5,7 @@
  * emails/CPFs/CNPJs/phones/dates, and inconsistent types.
  */
 
-import type { Dataset } from "@/types/dataset";
+import type { Dataset, InferredType } from "@/types/dataset";
 import type { DataIssue, IssueCategory, IssueSeverity, IssueSummary } from "@/types/issues";
 import { inferColumnType } from "./infer-type";
 import { isEmptyValue } from "@/lib/utils";
@@ -30,13 +30,20 @@ function severityFor(category: IssueCategory): IssueSeverity {
 
 /**
  * Detect data quality issues across the dataset.
+ *
+ * `inferredTypes` (column id -> type) lets a caller that already profiled the
+ * dataset skip inferring every column a second time; without it each type is
+ * inferred here, with the same result.
  */
-export function detectIssues(dataset: Dataset): DataIssue[] {
+export function detectIssues(
+  dataset: Dataset,
+  inferredTypes?: ReadonlyMap<string, InferredType>,
+): DataIssue[] {
   const issues: DataIssue[] = [];
 
   for (const column of dataset.columns) {
     const values = dataset.rows.map((row) => row[column.id] ?? null);
-    const inferredType = inferColumnType(values);
+    const inferredType = inferredTypes?.get(column.id) ?? inferColumnType(values);
 
     // Missing values.
     const missingCount = values.filter((v) => isEmptyValue(v)).length;

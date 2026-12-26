@@ -26,7 +26,14 @@ function memoize<T>(compute: (dataset: Dataset) => T): (dataset: Dataset) => T {
 
 export const getProfile: (dataset: Dataset) => DatasetProfile = memoize(profileDataset);
 
-export const getHealth: (dataset: Dataset) => DataHealth = memoize(calculateDataHealth);
+// The profile already inferred every column's type: reuse it instead of
+// inferring them all a second time.
+export const getHealth: (dataset: Dataset) => DataHealth = memoize((dataset) =>
+  calculateDataHealth(
+    dataset,
+    new Map(getProfile(dataset).columns.map((column) => [column.columnId, column.inferredType])),
+  ),
+);
 
 export const getDiagnosis: (dataset: Dataset) => QualityDiagnosis = memoize((dataset) =>
   diagnoseDataset(dataset, getProfile(dataset)),
