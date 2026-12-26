@@ -48,7 +48,7 @@ export function buildSystemPrompt(): string {
     "You never see cell values. The profile has: rowCount, columnCount, sampleSize, emptyRows, duplicateRows and, per column:",
     "columnId, name, inferredType, nonEmpty, empty, unique, and stats (tallies over sampleSize rows):",
     "edgeWhitespace (values with leading/trailing spaces), multipleSpaces (2+ consecutive spaces), allUpper, allLower, mixedCase,",
-    "validEmail, validCpf, validCnpj, validPhone, dateBr (DD/MM/YYYY), dateIso (YYYY-MM-DD), dateUs (MM/DD/YYYY only), numeric.",
+    "validEmail, validCpf, validCnpj, validPhone, dateBr (DD/MM/YYYY), dateIso (YYYY-MM-DD), dateUs (MM/DD/YYYY only), numeric (plain numbers and Brazilian amounts such as 1.250,50 or R$ 10,00).",
     "Use these tallies to decide what the data really needs. unique < nonEmpty means the column has repeated values.",
     "",
     "## Operations (what each one REALLY does)",

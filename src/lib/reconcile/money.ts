@@ -108,6 +108,18 @@ export function toCents(value: string | number | boolean | null | undefined): nu
     return centsFromPlain(text, value < 0);
   }
 
+  const amount = parseAmount(value);
+  if (amount === null) return null;
+  return centsFromPlain(amount.plain, amount.negative);
+}
+
+/**
+ * Read an amount written as text: optional currency symbol, sign or accounting
+ * parentheses, and pt-BR or international separators ("R$ 1.234,56", "(10,00)",
+ * "-12,34", "1,234.56"). Returns the plain decimal ("1234.56") and its sign, or
+ * `null` when the text is not a well-formed amount.
+ */
+export function parseAmount(value: string): { plain: string; negative: boolean } | null {
   let text = value.replace(CURRENCY_SYMBOLS, "").replace(/[\s ]/g, "");
   if (text.length === 0) return null;
 
@@ -125,9 +137,7 @@ export function toCents(value: string | number | boolean | null | undefined): nu
   }
 
   const plain = toPlainDecimal(text);
-  if (plain === null) return null;
-
-  return centsFromPlain(plain, negative);
+  return plain === null ? null : { plain, negative };
 }
 
 /**

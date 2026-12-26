@@ -29,6 +29,7 @@ import { isValidEmail } from "@/lib/validation/email";
 import { parseDate, splitTime } from "@/lib/validation/dates";
 import { assertRenamedColumnsAreUnique } from "./unique-names";
 import { restoreNumericDocument } from "@/lib/validation/document";
+import { parseNumber } from "@/lib/validation/number";
 
 /** Build a new dataset with the same identity but new rows/columns. */
 function withRows(dataset: Dataset, rows: DataRow[]): Dataset {
@@ -285,7 +286,6 @@ function applyFilterRows(dataset: Dataset, op: FilterRowsOperation) {
 /** One collator for the whole sort: building it per comparison is ~100x slower. */
 const SORT_COLLATOR = new Intl.Collator("pt-BR", { numeric: true });
 
-const PLAIN_NUMBER = /^-?\d+(?:[.,]\d+)?$/;
 
 /**
  * Sort key of a cell. Empty cells come first, then numbers and dates (compared
@@ -298,7 +298,8 @@ function sortKeyOf(value: CellValue): SortKey {
   if (isEmptyValue(value)) return { rank: 0 };
   if (typeof value === "number") return { rank: 1, value };
   const text = cellToKey(value).trim();
-  if (PLAIN_NUMBER.test(text)) return { rank: 1, value: Number(text.replace(",", ".")) };
+  const number = parseNumber(text);
+  if (number !== null) return { rank: 1, value: number };
   const date = parseDate(text, "DD/MM/YYYY") ?? parseDate(text, "YYYY-MM-DD");
   if (date) {
     // Day first, then time of day (seconds since midnight, always < 100000).

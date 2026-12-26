@@ -8,6 +8,7 @@
  */
 
 import type { CellValue, Dataset } from "@/types/dataset";
+import { parseNumber } from "@/lib/validation/number";
 
 export type SortDirection = "asc" | "desc";
 
@@ -46,14 +47,9 @@ function searchIndex(dataset: Dataset): string[] {
 
 const collator = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
 
-/** A plain number written the way people write them (1234, -5, 12.5, 1,5). */
+/** A number written the way people write them (1234, -5, 12,5, 1.250,50, R$ 10,00). */
 function asNumber(value: CellValue | undefined): number | null {
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (typeof value !== "string") return null;
-  const text = value.trim();
-  if (!/^-?\d+(?:[.,]\d+)?$/.test(text)) return null;
-  const parsed = Number(text.replace(",", "."));
-  return Number.isFinite(parsed) ? parsed : null;
+  return parseNumber(value);
 }
 
 function compareValues(a: CellValue | undefined, b: CellValue | undefined): number {

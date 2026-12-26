@@ -6,6 +6,7 @@
 import type { CellValue, Dataset, DatasetColumn } from "@/types/dataset";
 import { inferColumnType } from "./infer-type";
 import { isEmptyValue } from "@/lib/utils";
+import { parseNumber } from "@/lib/validation/number";
 
 export interface ColumnProfile {
   columnId: string;
@@ -65,8 +66,8 @@ export function profileDataset(dataset: Dataset): DatasetProfile {
 
     if (inferredType === "number") {
       const numbers = nonEmptyValues
-        .map((v) => Number(String(v).replace(",", ".")))
-        .filter((n) => Number.isFinite(n));
+        .map((v) => parseNumber(v))
+        .filter((n): n is number => n !== null);
       const range = numericMinMax(numbers);
       min = range?.min;
       max = range?.max;

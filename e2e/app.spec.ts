@@ -819,6 +819,26 @@ test.describe("Faster workflows", () => {
     await expect(page.locator("table").last().getByText("Desconhecido")).toHaveCount(0);
   });
 
+  test("a column of Brazilian amounts is a number and sorts by value, not by text", async ({ page }) => {
+    await page.route("**/api/ai/status*", (route) => route.fulfill({ json: { configured: false, message: "off" } }));
+    await page.goto("/workspace");
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "precos.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(
+        ["Produto,Preço", 'A,"R$ 1.250,50"', 'B,"R$ 99,90"', 'C,"R$ 10.000,00"', 'D,"R$ 5,00"', ""].join("\n"),
+      ),
+    });
+    await expect(page.getByRole("heading", { name: "precos.csv" })).toBeVisible();
+    const table = page.locator("table").last();
+    await expect(table.getByRole("columnheader", { name: /^Preço/ })).toContainText("Número");
+
+    const prices = () => table.locator("tbody tr td:nth-child(3)").allTextContents();
+    await page.getByRole("button", { name: /^Preço/ }).click();
+    // As text, "R$ 10.000,00" would come before "R$ 5,00".
+    expect(await prices()).toEqual(["R$ 5,00", "R$ 99,90", "R$ 1.250,50", "R$ 10.000,00"]);
+  });
+
   test("the command palette navigates, filters without accents and closes with Escape", async ({ page }) => {
     await page.goto("/workspace");
     await expect(page.getByText("Arraste sua planilha aqui")).toBeVisible();

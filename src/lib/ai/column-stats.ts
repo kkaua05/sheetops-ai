@@ -16,6 +16,7 @@ import { isValidCpf } from "@/lib/validation/cpf";
 import { isValidCnpj } from "@/lib/validation/cnpj";
 import { isValidPhoneBr } from "@/lib/validation/phone";
 import { parseDate } from "@/lib/validation/dates";
+import { isNumberText } from "@/lib/validation/number";
 
 export interface ColumnStats {
   /** Values with leading or trailing whitespace. */
@@ -58,7 +59,6 @@ export const EMPTY_STATS: ColumnStats = {
   numeric: 0,
 };
 
-const NUMERIC = /^-?\d+(?:[.,]\d+)?$/;
 const HAS_LETTER = /\p{L}/u;
 
 /** Rows to inspect: an evenly spaced sample, so cost stays bounded on big files. */
@@ -103,7 +103,7 @@ export function computeColumnStats(rows: Dataset["rows"], columnId: string): Col
     else if (parseDate(trimmed, "MM/DD/YYYY") !== null) stats.dateUs += 1;
     if (parseDate(trimmed, "YYYY-MM-DD") !== null) stats.dateIso += 1;
 
-    if (NUMERIC.test(trimmed)) stats.numeric += 1;
+    if (isNumberText(trimmed)) stats.numeric += 1;
   }
 
   return stats;

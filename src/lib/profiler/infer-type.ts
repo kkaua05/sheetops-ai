@@ -12,6 +12,7 @@ import { isValidCnpj } from "@/lib/validation/cnpj";
 import { isValidPhoneBr } from "@/lib/validation/phone";
 import { isValidDate } from "@/lib/validation/dates";
 import { restoreNumericDocument } from "@/lib/validation/document";
+import { isNumberText } from "@/lib/validation/number";
 
 /** Minimum fraction of non-empty values that must match to infer a type. */
 const MATCH_THRESHOLD = 0.8;
@@ -19,11 +20,10 @@ const MATCH_THRESHOLD = 0.8;
 /** Minimum number of non-empty values required to infer a type. */
 const MIN_SAMPLE = 3;
 
-const NUMBER_REGEX = /^-?\d+(?:[.,]\d+)?$/;
 const BOOLEAN_VALUES = new Set(["true", "false", "sim", "não", "nao", "yes", "no", "0", "1"]);
 
 function isNumeric(value: string): boolean {
-  return NUMBER_REGEX.test(value.trim());
+  return isNumberText(value);
 }
 
 function isBoolean(value: string): boolean {
