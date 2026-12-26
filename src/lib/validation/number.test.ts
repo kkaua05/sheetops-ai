@@ -107,3 +107,16 @@ describe("where the new formats are used", () => {
     expect(order.map((i) => values[i])).toEqual(["5,00", "99,90", "1.250,50", "10.000,00"]);
   });
 });
+
+describe("parseNumber on arbitrary text", () => {
+  it("never throws and only returns finite numbers", () => {
+    let seed = 99;
+    const random = () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
+    const alphabet = "0123456789.,-+() R$€ eE\u00a0\t/ab";
+    for (let i = 0; i < 5000; i += 1) {
+      const text = Array.from({ length: Math.floor(random() * 14) }, () => alphabet[Math.floor(random() * alphabet.length)]).join("");
+      const parsed = parseNumber(text);
+      expect(parsed === null || Number.isFinite(parsed), JSON.stringify(text)).toBe(true);
+    }
+  });
+});

@@ -94,7 +94,14 @@ export function TextTools({ dataset }: { dataset: Dataset }) {
   );
 
   // Typing stays responsive on big files: the count may lag a keystroke behind.
-  const deferred = React.useDeferredValue({ find, replaceWith, matchCase, wholeCell, fill });
+  // The object must keep its identity between renders that do not touch the
+  // form: a fresh one each time would look "changed" to useDeferredValue and to
+  // the memos below, re-running the operation over the whole file for nothing.
+  const form = React.useMemo(
+    () => ({ find, replaceWith, matchCase, wholeCell, fill }),
+    [find, replaceWith, matchCase, wholeCell, fill],
+  );
+  const deferred = React.useDeferredValue(form);
   const operation = React.useMemo(
     () => buildOperation(tool, columns, deferred),
     [tool, columns, deferred],

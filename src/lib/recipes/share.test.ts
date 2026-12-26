@@ -137,3 +137,23 @@ describe("mergeImportedRecipes", () => {
     expect(mergeImportedRecipes(saved, [make("s0")]).ok).toBe(true);
   });
 });
+
+describe("parseRecipeFile on arbitrary input", () => {
+  it("never throws, whatever the text or the JSON shape", () => {
+    const shapes: unknown[] = [
+      null, 0, "x", [], {}, { kind: RECIPE_FILE_KIND }, { kind: RECIPE_FILE_KIND, version: 1 },
+      { kind: RECIPE_FILE_KIND, version: 1, recipes: null },
+      { kind: RECIPE_FILE_KIND, version: 1, recipes: [[], 3, null, { name: 1 }, { name: "a", operations: "x" }] },
+      { kind: RECIPE_FILE_KIND, version: 1, recipes: [{ name: "a", operations: [{ type: 5 }, [], "x"] }] },
+      { kind: RECIPE_FILE_KIND, version: 1, recipes: [{ name: "a", operations: [{ type: "TRIM_WHITESPACE", columns: "x" }] }] },
+      { kind: RECIPE_FILE_KIND, version: 1, recipes: [{ name: "a".repeat(500), operations: [] }] },
+    ];
+    for (const shape of shapes) {
+      expect(() => parseRecipeFile(JSON.stringify(shape))).not.toThrow();
+      expect(parseRecipeFile(JSON.stringify(shape)).ok).toBe(false);
+    }
+    for (const text of ["{", "}", "\u0000", "undefined", "[[[[", "{\"kind\":", "\ud800"]) {
+      expect(() => parseRecipeFile(text)).not.toThrow();
+    }
+  });
+});

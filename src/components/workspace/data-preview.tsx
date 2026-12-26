@@ -173,7 +173,7 @@ export function DataPreview({
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {filtering
               ? `${formatNumber(order.length)} de ${formatNumber(dataset.rows.length)} linhas`
-              : sort
+              : sort && dataset.columns.some((column) => column.id === sort.columnId)
                 ? "Ordenação só na visualização — o arquivo não é alterado."
                 : ""}
           </p>

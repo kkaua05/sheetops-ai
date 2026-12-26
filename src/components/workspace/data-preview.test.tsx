@@ -67,6 +67,21 @@ describe("DataPreview", () => {
     expect(JSON.stringify(dataset.rows)).toBe(before);
   });
 
+  it("stops claiming a sort when the sorted column is gone, and resumes if it comes back", () => {
+    const { rerender } = setup();
+    fireEvent.click(screen.getByRole("button", { name: /^Nome/ }));
+    expect(screen.getByText(/Ordenação só na visualização/)).toBeInTheDocument();
+
+    const withoutName = makeDataset([{ id: "v", name: "Valor" }], dataset.rows.map((row) => ({ v: row.v })));
+    rerender(<DataPreview dataset={withoutName} health={getHealth(withoutName)} />);
+    expect(screen.queryByText(/Ordenação só na visualização/)).not.toBeInTheDocument();
+    expect(bodyRows()[0]).toBeInTheDocument();
+
+    rerender(<DataPreview dataset={dataset} health={getHealth(dataset)} />);
+    expect(screen.getByText(/Ordenação só na visualização/)).toBeInTheDocument();
+    expect(firstColumn()[0]).toBe("Ana");
+  });
+
   it("paginates and lets the page size change", () => {
     setup();
     expect(bodyRows()).toHaveLength(50);

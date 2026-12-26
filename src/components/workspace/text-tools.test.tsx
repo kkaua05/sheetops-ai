@@ -1,10 +1,18 @@
 import * as React from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { TextTools } from "./text-tools";
 import { WorkspaceProvider, useWorkspace } from "./workspace-context";
 import { ToastProvider } from "@/components/ui/toast";
 import { makeDataset } from "@/tests/fixtures";
+import { applyOperation } from "@/lib/transformations/engine";
+
+// Passes through to the real engine, but lets a test count how often the live
+// preview runs an operation over the whole file.
+vi.mock("@/lib/transformations/engine", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/transformations/engine")>();
+  return { ...actual, applyOperation: vi.fn(actual.applyOperation) };
+});
 
 const base = makeDataset(
   [
@@ -21,6 +29,7 @@ const base = makeDataset(
 
 function Harness() {
   const { addDataset, activeDatasetId, datasets, undo } = useWorkspace();
+  const [ticks, setTicks] = React.useState(0);
   React.useEffect(() => {
     addDataset(base);
   }, [addDataset]);
@@ -31,6 +40,7 @@ function Harness() {
       <TextTools dataset={active} />
       <output aria-label="valores">{active.rows.map((r) => `${r.c_nome}/${r.c_uf ?? "∅"}`).join(" ")}</output>
       <button onClick={undo}>desfazer</button>
+      <button onClick={() => setTicks((n) => n + 1)}>re-render {ticks}</button>
     </>
   );
 }
@@ -99,6 +109,19 @@ describe("TextTools", () => {
     expect(await screen.findByText("1 célula(s) serão alteradas.")).toBeInTheDocument();
     fireEvent.click(apply());
     expect(values()).toBe("João/SP Ação/sp Lúcia/N/D");
+  });
+
+  it("does not recount over the whole file when it re-renders for an unrelated reason", async () => {
+    setup();
+    pickColumn("UF");
+    fireEvent.change(screen.getByLabelText("Localizar"), { target: { value: "sp" } });
+    expect(await screen.findByText("2 célula(s) serão alteradas.")).toBeInTheDocument();
+
+    const mocked = vi.mocked(applyOperation);
+    const before = mocked.mock.calls.length;
+    for (let i = 0; i < 5; i += 1) fireEvent.click(screen.getByRole("button", { name: /^re-render/ }));
+    await screen.findByRole("button", { name: "re-render 5" });
+    expect(mocked.mock.calls.length).toBe(before);
   });
 
   it("marks all columns and clears the choice", () => {
