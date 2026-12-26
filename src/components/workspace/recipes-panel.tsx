@@ -6,11 +6,18 @@
  */
 
 import * as React from "react";
-import { BookmarkPlus, Play, ScrollText, Trash2 } from "lucide-react";
+import { BookmarkPlus, Download, Play, ScrollText, Trash2, Upload } from "lucide-react";
 import type { Dataset } from "@/types/dataset";
 import type { Operation } from "@/types/operations";
 import { executePlan } from "@/lib/transformations/engine";
 import { recipeCompatibility, recipeToPlan, type Recipe } from "@/lib/recipes/recipes";
+import {
+  MAX_RECIPE_FILE_BYTES,
+  parseRecipeFile,
+  recipeFileName,
+  serializeRecipeFile,
+} from "@/lib/recipes/share";
+import { triggerDownload } from "@/lib/spreadsheet/download";
 import { formatNumber } from "@/lib/utils";
 import { useWorkspace } from "@/components/workspace/workspace-context";
 import { useRecipes } from "@/components/workspace/use-recipes";
@@ -24,7 +31,9 @@ import {
   CardHeader,
   CardTitle,
   Input,
+  Textarea,
 } from "@/components/ui/primitives";
+import { ErrorMessage } from "@/components/workspace/multi-dataset-ui";
 
 /**
  * "Save as recipe" control: a button that opens an inline name field.
@@ -116,11 +125,13 @@ function RecipeRow({
   recipe,
   dataset,
   onApply,
+  onExport,
   onDelete,
 }: {
   recipe: Recipe;
   dataset: Dataset;
   onApply: () => void;
+  onExport: () => void;
   onDelete: () => void;
 }) {
   const compatibility = recipeCompatibility(
@@ -156,6 +167,15 @@ function RecipeRow({
             type="button"
             size="sm"
             variant="ghost"
+            onClick={onExport}
+            aria-label={`Exportar receita ${recipe.name}`}
+          >
+            <Download className="size-4" aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
             onClick={onDelete}
             aria-label={`Excluir receita ${recipe.name}`}
           >
@@ -180,10 +200,109 @@ function RecipeRow({
   );
 }
 
+/** Opens the browser's file chooser without a second `<input type="file">` in the page. */
+function chooseRecipeFile(onFile: (file: File) => void): void {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".json,application/json";
+  input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    if (file) onFile(file);
+  });
+  input.click();
+}
+
+function RecipeImport({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const { importRecipes } = useRecipes();
+  const { toast } = useToast();
+  const [text, setText] = React.useState("");
+  const [error, setError] = React.useState<string | null>(null);
+
+  const importText = (content: string) => {
+    const parsed = parseRecipeFile(content);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    const result = importRecipes(parsed.recipes);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    const parts = [
+      `${result.added} nova(s)`,
+      ...(result.replaced > 0 ? [`${result.replaced} substituída(s) (mesmo nome)`] : []),
+      ...(parsed.skipped > 0 ? [`${parsed.skipped} ignorada(s) por serem inválidas`] : []),
+    ];
+    toast({ variant: "success", title: "Receitas importadas.", description: `${parts.join(" · ")}.` });
+    onDone();
+  };
+
+  const importFile = async (file: File) => {
+    if (file.size > MAX_RECIPE_FILE_BYTES) {
+      setError("O arquivo é grande demais para ser uma receita.");
+      return;
+    }
+    try {
+      importText(await file.text());
+    } catch {
+      setError("Não foi possível ler o arquivo.");
+    }
+  };
+
+  return (
+    <div className="mb-4 space-y-3 rounded-xl border border-border/80 bg-muted/30 p-4">
+      <label className="flex flex-col gap-1.5 text-sm">
+        <span className="font-medium">Cole o conteúdo de um arquivo de receita</span>
+        <Textarea
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+            setError(null);
+          }}
+          rows={4}
+          spellCheck={false}
+          className="font-mono text-xs"
+        />
+      </label>
+      {error && <ErrorMessage message={error} />}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" disabled={text.trim().length === 0} onClick={() => importText(text)}>
+          Importar texto colado
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="gap-2"
+          onClick={() => chooseRecipeFile((file) => void importFile(file))}
+        >
+          <Upload className="size-4" aria-hidden="true" />
+          Escolher arquivo...
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+          Cancelar
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function RecipesPanel({ dataset }: { dataset: Dataset }) {
   const { recipes, deleteRecipe } = useRecipes();
   const { applyResult } = useWorkspace();
   const { toast } = useToast();
+  const [importing, setImporting] = React.useState(false);
+
+  const exportRecipes = (selected: Recipe[]) => {
+    const blob = new Blob([serializeRecipeFile(selected)], { type: "application/json" });
+    triggerDownload(URL.createObjectURL(blob), recipeFileName(selected));
+    toast({
+      variant: "success",
+      title: selected.length === 1 ? "Receita exportada." : "Receitas exportadas.",
+      description: "O arquivo tem só os passos da limpeza, nunca os dados da planilha.",
+    });
+  };
 
   const apply = (recipe: Recipe) => {
     const result = executePlan(dataset, recipeToPlan(recipe));
@@ -197,17 +316,45 @@ export function RecipesPanel({ dataset }: { dataset: Dataset }) {
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <ScrollText className="size-5 text-primary" aria-hidden="true" />
-          Receitas salvas
-        </CardTitle>
-        <CardDescription>
-          Reaplique uma limpeza em qualquer arquivo novo com um clique. As colunas são reconhecidas pelo nome e tudo
-          fica salvo apenas neste navegador.
-        </CardDescription>
+      <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 space-y-0">
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            <ScrollText className="size-5 text-primary" aria-hidden="true" />
+            Receitas salvas
+          </CardTitle>
+          <CardDescription>
+            Reaplique uma limpeza em qualquer arquivo novo com um clique. As colunas são reconhecidas pelo nome e tudo
+            fica salvo apenas neste navegador. Para usar em outro computador ou passar a um colega, exporte e importe
+            como arquivo.
+          </CardDescription>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-2"
+            disabled={recipes.length === 0}
+            onClick={() => exportRecipes(recipes)}
+          >
+            <Download className="size-4" aria-hidden="true" />
+            Exportar todas
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-2"
+            aria-expanded={importing}
+            onClick={() => setImporting((open) => !open)}
+          >
+            <Upload className="size-4" aria-hidden="true" />
+            Importar receitas
+          </Button>
+        </div>
       </CardHeader>
       <CardContent>
+        {importing && <RecipeImport onDone={() => setImporting(false)} onCancel={() => setImporting(false)} />}
         {recipes.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             Nenhuma receita ainda. Gere um plano com a IA, ou use a aba Qualidade, e clique em &ldquo;Salvar como
@@ -221,6 +368,7 @@ export function RecipesPanel({ dataset }: { dataset: Dataset }) {
                 recipe={recipe}
                 dataset={dataset}
                 onApply={() => apply(recipe)}
+                onExport={() => exportRecipes([recipe])}
                 onDelete={() => deleteRecipe(recipe.id)}
               />
             ))}

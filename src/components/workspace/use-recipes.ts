@@ -20,6 +20,7 @@ import {
   serializeRecipes,
   type Recipe,
 } from "@/lib/recipes/recipes";
+import { mergeImportedRecipes } from "@/lib/recipes/share";
 import type { Operation } from "@/types/operations";
 
 const EMPTY: Recipe[] = [];
@@ -72,6 +73,10 @@ function persist(recipes: Recipe[]): boolean {
 
 export type SaveRecipeResult = { ok: true; recipe: Recipe } | { ok: false; error: string };
 
+export type ImportRecipesResult =
+  | { ok: true; added: number; replaced: number }
+  | { ok: false; error: string };
+
 export function useRecipes() {
   const recipes = React.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
@@ -88,5 +93,15 @@ export function useRecipes() {
     persist(removeRecipe(getSnapshot(), id));
   }, []);
 
-  return { recipes, saveRecipe, deleteRecipe };
+  /** Add recipes read from a shared file (already validated by `parseRecipeFile`). */
+  const importRecipes = React.useCallback((imported: Recipe[]): ImportRecipesResult => {
+    const merged = mergeImportedRecipes(getSnapshot(), imported);
+    if (!merged.ok) return merged;
+    if (!persist(merged.recipes)) {
+      return { ok: false, error: "Não foi possível salvar: o armazenamento do navegador está indisponível." };
+    }
+    return { ok: true, added: merged.added, replaced: merged.replaced };
+  }, []);
+
+  return { recipes, saveRecipe, deleteRecipe, importRecipes };
 }

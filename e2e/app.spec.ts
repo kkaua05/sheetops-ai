@@ -669,6 +669,46 @@ test.describe("Quality, recipes and reports", () => {
     await expect(page.locator("table").last().getByRole("cell", { name: "Carlos", exact: true })).toBeVisible();
   });
 
+  test("exports a recipe as a file and a colleague imports it in another browser profile", async ({ page, browser }) => {
+    await withoutAiNetwork(page);
+    await page.goto("/workspace");
+    await importCsv(page, "janeiro.csv", messyCsv);
+    await page.getByRole("button", { name: "Qualidade" }).click();
+    await page.getByRole("button", { name: "Salvar como receita" }).click();
+    await page.getByLabel("Nome da receita").fill("Limpeza mensal");
+    await page.getByRole("button", { name: "Salvar", exact: true }).click();
+    await page.getByRole("button", { name: "Limpeza com IA" }).click();
+
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Exportar receita Limpeza mensal" }).click();
+    const shared = await download;
+    expect(shared.suggestedFilename()).toBe("receita-limpeza-mensal.json");
+    const sharedPath = await shared.path();
+
+    // A different profile: its own empty storage, so nothing is shared except the file.
+    const colleague = await browser.newContext();
+    const other = await colleague.newPage();
+    await withoutAiNetwork(other);
+    await other.goto("/workspace");
+    await importCsv(other, "fevereiro.csv", ["Cidade,Nome", "SP,  carlos  ", ""].join(nl));
+    await other.getByRole("button", { name: "Limpeza com IA" }).click();
+    await expect(other.getByText(/Nenhuma receita ainda/)).toBeVisible();
+
+    await other.getByRole("button", { name: "Importar receitas" }).click();
+    const chooser = other.waitForEvent("filechooser");
+    await other.getByRole("button", { name: "Escolher arquivo..." }).click();
+    await (await chooser).setFiles(sharedPath);
+
+    await expect(other.getByRole("list", { name: "Receitas salvas" }).getByText("Limpeza mensal")).toBeVisible();
+    // The page still has exactly one real file input (the import one).
+    await expect(other.locator('input[type="file"]')).toHaveCount(1);
+
+    await other.getByRole("button", { name: "Aplicar receita Limpeza mensal" }).click();
+    await other.getByRole("button", { name: "Visão geral" }).click();
+    await expect(other.locator("table").last().getByRole("cell", { name: "Carlos", exact: true })).toBeVisible();
+    await colleague.close();
+  });
+
   test("edits text in bulk: find and replace, remove accents and fill empty cells, with a live count and undo", async ({ page }) => {
     await withoutAiNetwork(page);
     await page.goto("/workspace");
