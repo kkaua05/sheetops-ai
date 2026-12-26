@@ -22,6 +22,9 @@ export const OPERATION_TYPES = [
   "FILTER_ROWS",
   "SORT_ROWS",
   "SPLIT_BY_VALUE",
+  "FIND_REPLACE",
+  "REMOVE_ACCENTS",
+  "FILL_EMPTY",
   "MAP_COLUMNS",
   "MERGE_DATASETS",
   "COMPARE_DATASETS",
@@ -158,6 +161,31 @@ export interface SplitByValueOperation extends BaseOperation {
   delimiter: string;
 }
 
+export interface FindReplaceOperation extends BaseOperation {
+  type: "FIND_REPLACE";
+  columns: ColumnTarget[];
+  /** Text to look for (plain text, never a pattern). */
+  find: string;
+  /** Replacement; empty text deletes the match. */
+  replaceWith: string;
+  /** Distinguish upper and lower case when matching. */
+  matchCase: boolean;
+  /** Only replace cells whose whole text equals `find` (ignoring edge spaces). */
+  wholeCell: boolean;
+}
+
+export interface RemoveAccentsOperation extends BaseOperation {
+  type: "REMOVE_ACCENTS";
+  columns: ColumnTarget[];
+}
+
+export interface FillEmptyOperation extends BaseOperation {
+  type: "FILL_EMPTY";
+  columns: ColumnTarget[];
+  /** Text written into every empty cell of the columns. */
+  value: string;
+}
+
 export interface MapColumnsOperation extends BaseOperation {
   type: "MAP_COLUMNS";
   /** Source column id -> target column name. */
@@ -216,6 +244,9 @@ export type Operation =
   | FilterRowsOperation
   | SortRowsOperation
   | SplitByValueOperation
+  | FindReplaceOperation
+  | RemoveAccentsOperation
+  | FillEmptyOperation
   | MapColumnsOperation
   | MergeDatasetsOperation
   | CompareDatasetsOperation

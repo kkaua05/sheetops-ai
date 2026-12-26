@@ -99,6 +99,9 @@ function resolve(operation: Operation, columns: ColumnLike[]): Operation {
     case "VALIDATE_EMAIL":
     case "VALIDATE_CPF":
     case "VALIDATE_CNPJ":
+    case "FIND_REPLACE":
+    case "REMOVE_ACCENTS":
+    case "FILL_EMPTY":
       return { ...operation, columns: resolveTargets(columns, operation.columns) };
 
     case "REMOVE_DUPLICATES":

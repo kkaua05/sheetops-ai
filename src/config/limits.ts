@@ -29,6 +29,13 @@ export const LIMITS = {
   /** Maximum number of data rows accepted per file. */
   MAX_ROWS: 50_000,
 
+  /**
+   * Longest text a cleaning operation may write into one cell (the Excel cell
+   * limit). Without it a 1-character match replaced by 1,000 characters could
+   * multiply a big file's size.
+   */
+  MAX_CELL_TEXT_LENGTH: 32_767,
+
   /** Maximum number of columns accepted per file. */
   MAX_COLUMNS: 100,
 

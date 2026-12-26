@@ -669,6 +669,45 @@ test.describe("Quality, recipes and reports", () => {
     await expect(page.locator("table").last().getByRole("cell", { name: "Carlos", exact: true })).toBeVisible();
   });
 
+  test("edits text in bulk: find and replace, remove accents and fill empty cells, with a live count and undo", async ({ page }) => {
+    await withoutAiNetwork(page);
+    await page.goto("/workspace");
+    await importCsv(page, "lojas.csv", ["Loja,UF,Obs", "Ação Center,SP,", "Bela Vista,sp,ok", "Cacau,RJ,"].join(nl));
+    await page.getByRole("button", { name: "Qualidade" }).click();
+
+    await expect(page.getByText("Marque ao menos uma coluna.")).toBeVisible();
+    await page.getByRole("checkbox", { name: "UF", exact: true }).check();
+    await page.getByLabel("Localizar", { exact: true }).fill("sp");
+    await page.getByLabel("Substituir por").fill("São Paulo");
+    await expect(page.getByText("2 célula(s) serão alteradas.")).toBeVisible();
+    await page.getByRole("button", { name: "Aplicar em 2 célula(s)" }).click();
+    await expect(page.getByText("Nada a alterar com esses critérios.")).toBeVisible();
+
+    await page.getByRole("button", { name: /Remover acentos/ }).click();
+    await page.getByRole("checkbox", { name: "Loja", exact: true }).check();
+    await page.getByRole("checkbox", { name: "UF", exact: true }).uncheck();
+    await expect(page.getByText("1 célula(s) serão alteradas.")).toBeVisible();
+    await page.getByRole("button", { name: "Aplicar em 1 célula(s)" }).click();
+
+    await page.getByRole("button", { name: /Preencher vazios/ }).click();
+    await page.getByRole("checkbox", { name: "Loja", exact: true }).uncheck();
+    await page.getByRole("checkbox", { name: "Obs", exact: true }).check();
+    await page.getByLabel("Valor para as células vazias").fill("sem obs");
+    await page.getByRole("button", { name: "Aplicar em 2 célula(s)" }).click();
+
+    await page.getByRole("button", { name: "Visão geral" }).click();
+    const table = page.locator("table").last();
+    await expect(table.getByRole("cell", { name: "Acao Center", exact: true })).toBeVisible();
+    await expect(table.getByRole("cell", { name: "São Paulo", exact: true })).toHaveCount(2);
+    await expect(table.getByRole("cell", { name: "sem obs", exact: true })).toHaveCount(2);
+
+    // Every step is one undo step.
+    await page.keyboard.press("Control+z");
+    await expect(table.getByRole("cell", { name: "sem obs", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Control+z");
+    await expect(table.getByRole("cell", { name: "Ação Center", exact: true })).toBeVisible();
+  });
+
   test("crosses two files by a key (PROCV) even when the CPF is punctuated differently", async ({ page }) => {
     await withoutAiNetwork(page);
     await page.goto("/workspace");

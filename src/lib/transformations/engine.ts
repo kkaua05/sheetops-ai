@@ -19,6 +19,7 @@ import { applyDeduplicate } from "./deduplicate";
 import { applyNormalizePhone } from "./normalize-phone";
 import { applyNormalizeDate } from "./normalize-date";
 import { applyMapColumns } from "./map-columns";
+import { applyFillEmpty, applyFindReplace, applyRemoveAccents } from "./text-edit";
 import { resolveOperationColumns } from "./resolve-columns";
 import { LIMITS } from "@/config/limits";
 import { mergeDatasets, type MergeResult } from "@/lib/merge/merge-datasets";
@@ -65,6 +66,9 @@ const CELL_ONLY_OPERATIONS: ReadonlySet<Operation["type"]> = new Set<Operation["
   "RENAME_COLUMN",
   "MAP_COLUMNS",
   "SPLIT_BY_VALUE",
+  "FIND_REPLACE",
+  "REMOVE_ACCENTS",
+  "FILL_EMPTY",
 ]);
 
 /**
@@ -95,6 +99,12 @@ export function applyOperation(
       return applyNormalizeDate(dataset, operation);
     case "MAP_COLUMNS":
       return applyMapColumns(dataset, operation);
+    case "FIND_REPLACE":
+      return applyFindReplace(dataset, operation);
+    case "REMOVE_ACCENTS":
+      return applyRemoveAccents(dataset, operation);
+    case "FILL_EMPTY":
+      return applyFillEmpty(dataset, operation);
     case "MERGE_DATASETS":
     case "COMPARE_DATASETS":
     case "RECONCILE_DATASETS":

@@ -129,6 +129,26 @@ export const splitByValueSchema = baseOperationSchema.extend({
   delimiter: z.string().min(1).max(10),
 });
 
+export const findReplaceSchema = baseOperationSchema.extend({
+  type: z.literal("FIND_REPLACE"),
+  columns: z.array(columnTargetSchema).min(1).max(100),
+  find: z.string().min(1).max(1_000),
+  replaceWith: z.string().max(1_000),
+  matchCase: z.boolean(),
+  wholeCell: z.boolean(),
+});
+
+export const removeAccentsSchema = baseOperationSchema.extend({
+  type: z.literal("REMOVE_ACCENTS"),
+  columns: z.array(columnTargetSchema).min(1).max(100),
+});
+
+export const fillEmptySchema = baseOperationSchema.extend({
+  type: z.literal("FILL_EMPTY"),
+  columns: z.array(columnTargetSchema).min(1).max(100),
+  value: z.string().min(1).max(1_000),
+});
+
 export const mapColumnsSchema = baseOperationSchema.extend({
   type: z.literal("MAP_COLUMNS"),
   mappings: z
@@ -194,6 +214,9 @@ export const operationSchema = z.discriminatedUnion("type", [
   filterRowsSchema,
   sortRowsSchema,
   splitByValueSchema,
+  findReplaceSchema,
+  removeAccentsSchema,
+  fillEmptySchema,
   mapColumnsSchema,
   mergeDatasetsSchema,
   compareDatasetsSchema,
