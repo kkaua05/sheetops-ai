@@ -312,7 +312,6 @@ function WorkspaceShell() {
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              aria-label="Abrir paleta de comandos"
               className="flex items-center gap-2 rounded-md border border-border bg-background px-3 py-1.5 text-muted-foreground hover:border-border-hover hover:text-foreground"
             >
               <CommandIcon className="size-3.5" aria-hidden="true" />

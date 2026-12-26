@@ -49,17 +49,13 @@ export function FileUpload() {
 
   return (
     <Card className="w-full max-w-2xl">
+      {/*
+        The zone is only a big click target (a convenience for the mouse): the
+        keyboard and screen reader control is the real button inside it, so
+        no interactive element is nested in another.
+      */}
       <div
-        role="button"
-        tabIndex={0}
-        aria-label="Enviar arquivo XLSX ou CSV"
         onClick={openPicker}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            openPicker();
-          }
-        }}
         className={cn(
           "flex cursor-pointer flex-col items-center justify-center gap-4 rounded-lg border border-dashed p-10 text-center transition-colors sm:p-14",
           dragging
@@ -90,7 +86,16 @@ export function FileUpload() {
                 XLSX ou CSV · até {LIMITS.MAX_FILE_SIZE_MB} MB · tudo é processado no seu navegador
               </p>
             </div>
-            <Button type="button" variant="outline" size="sm" className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-2"
+              onClick={(event) => {
+                event.stopPropagation();
+                openPicker();
+              }}
+            >
               <FileSpreadsheet className="size-4" aria-hidden="true" />
               Selecionar arquivo
             </Button>
