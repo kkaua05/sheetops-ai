@@ -39,7 +39,11 @@ O SheetOps AI foi construído com os seguintes princípios:
 - Importação por arrastar e soltar ou seleção de arquivos `.csv` e `.xlsx`.
 - Parsing no navegador com limites de tamanho, linhas, colunas e formatos.
 - Gerenciamento de datasets e dataset ativo por contexto de workspace.
-- Pré-visualização tabular com metadados, tipos inferidos e linhas de exemplo.
+- Pré-visualização tabular com metadados, tipos inferidos e linhas de exemplo; busca e ordenação na tabela são só de visualização (não alteram o arquivo).
+- **Edição de células** por duplo clique, Enter ou F2; cada edição é um passo que pode ser desfeito.
+- **Antes e depois:** as células alteradas pela última correção ficam destacadas, e o valor anterior aparece ao passar o mouse.
+- Primeira linha como cabeçalho ou como dado (com detecção quando o "cabeçalho" parece um registro), planilha de exemplo, paleta de comandos (Ctrl/Cmd+K) e atalhos de teclado.
+- Valores brasileiros são reconhecidos como número: `1.250,50`, `R$ 10,00`, `(10,00)`.
 
 ### Qualidade e transformação
 
@@ -55,15 +59,19 @@ O SheetOps AI foi construído com os seguintes princípios:
 - **Corrigir tudo (seguro)** aplica apenas correções de formatação; ações que removem linhas ou esvaziam células ficam separadas e pedem confirmação. Tudo pode ser desfeito.
 - Itens que dependem de decisão humana (telefones/CPFs/datas inválidos, colunas quase vazias) aparecem em "Para revisar manualmente", junto com o perfil de cada coluna.
 - Funciona sem IA.
+- **Editar texto em massa:** localizar e substituir (texto simples, nunca expressão regular), remover acentos e preencher células vazias, com a contagem exata antes de aplicar.
+- **Organizar colunas:** mover, dividir uma coluna em várias por um separador e excluir colunas (com confirmação).
 
 ### Receitas reutilizáveis
 
 - Salve uma limpeza (plano da IA ou correções da aba Qualidade) como **receita** e reaplique em qualquer arquivo novo com um clique; as colunas são reconhecidas pelo nome, mesmo em outra ordem.
 - Antes de aplicar, a tela mostra quantas operações da receita se aplicam ao arquivo atual. Receitas ficam apenas no navegador.
+- **Compartilhar receitas:** exporte como arquivo e importe em outro computador (ou cole o texto). O arquivo guarda só as operações configuradas, nunca valores das suas planilhas, e é validado como qualquer plano antes de entrar.
 
 ### Consolidação, comparação e reconciliação
 
 - Consolidação de datasets com mapeamento explícito de colunas.
+- **Cruzar por chave (como um PROCV):** traz colunas de um arquivo para outro, com chaves simples ou compostas; ignora espaços e maiúsculas e, nas opções marcadas, a pontuação de CPF/CNPJ e de telefones. O resultado é um arquivo novo e os originais não mudam.
 - Comparação para identificar registros adicionados, removidos e alterados, mostrando **quais campos mudaram (A → B)** e quais colunas mais divergem.
 - Chaves compostas (ex.: Cliente + Mês) em Comparar e Reconciliar.
 - **Relatórios em XLSX**: divergências da comparação, divergências da reconciliação (valores numéricos) e relatório de alterações (trilha de auditoria da limpeza).
@@ -203,6 +211,8 @@ npm run test:e2e
 Estado atual validado:
 
 - **Testes unitários** (Vitest) e **testes E2E** (Playwright, incluindo cabeçalhos de segurança, CSP e erros de hidratação/console nos temas claro e escuro) executados no CI a cada push.
+- **Acessibilidade:** uma varredura automática (axe-core, WCAG 2.x A/AA) cobre a landing e todos os módulos do workspace nos temas claro e escuro. Ela só encontra o que uma máquina enxerga; teste manual com leitor de tela continua recomendado.
+- Um teste de propriedades (`engine.fuzz.test.ts`) executa 1.500 planos aleatórios e confere que as operações nunca corrompem os dados.
 - Build de produção verificado com Next.js 16.5.
 - TypeScript strict e ESLint aprovados.
 
