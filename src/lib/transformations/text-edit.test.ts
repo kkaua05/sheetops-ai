@@ -170,6 +170,32 @@ describe("integration with the engine", () => {
   });
 });
 
+describe("output budget", () => {
+  it("refuses an edit that would create more text than the budget, instead of freezing the tab", () => {
+    // 70,000 cells x a 1,000-character replacement = 70 million characters.
+    const rows = Array.from({ length: 70_000 }, () => ({ c_city: "a", c_note: null }));
+    const dataset = makeDataset(columns, rows);
+    expect(() => applyFindReplace(dataset, find({ find: "a", replaceWith: "b".repeat(1_000) }))).toThrow(/texto demais/);
+    // The input is untouched.
+    expect(dataset.rows[0].c_city).toBe("a");
+  });
+
+  it("does not count filling empty cells with the same text again and again", () => {
+    // 70,000 cells x 1,000 characters would be over budget if every cell were counted,
+    // but the very same string is written each time and nothing new is allocated.
+    const rows = Array.from({ length: 70_000 }, () => ({ c_city: null, c_note: null }));
+    const dataset = makeDataset(columns, rows);
+    const result = applyFillEmpty(dataset, { type: "FILL_EMPTY", columns: city, value: "x".repeat(1_000) });
+    expect(result.changes).toHaveLength(70_000);
+  });
+
+  it("a normal edit on a big file stays far below the budget", () => {
+    const rows = Array.from({ length: 50_000 }, () => ({ c_city: "SP - SP", c_note: null }));
+    const result = applyFindReplace(makeDataset(columns, rows), find());
+    expect(result.changes).toHaveLength(50_000);
+  });
+});
+
 describe("schemas", () => {
   const ok = (op: unknown) => operationSchema.safeParse(op).success;
 

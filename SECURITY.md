@@ -22,17 +22,32 @@ Use **GitHub → Security → Report a vulnerability** (aviso privado) neste rep
 | Nome de arquivo malicioso no download | `safeFileName` remove separadores de caminho, caracteres de controle e nomes ocultos |
 | Segredos | `GROQ_API_KEY` só é lida no servidor; nunca `NEXT_PUBLIC_`; sem segredos no histórico do git; logs usam `describeError` (sem corpo/cabeçalhos do SDK) |
 | Informação em erros | Respostas de erro são mensagens fixas; detalhes do Zod e do provedor nunca vão ao cliente |
-| Dependências | `npm audit` no CI (falha em high/critical), Dependabot semanal |
+| Dependências | `npm audit` no CI (falha em high/critical), Dependabot semanal (npm e GitHub Actions). As ações do CI são fixadas pelo hash do commit (o comentário `# v4` diz a versão), para que uma tag movida não injete código no pipeline |
+| Edição de texto em massa com plano de IA ou receita de terceiros | Cada célula ≤ 32.767 caracteres **e** um orçamento total de 64 milhões de caracteres por operação (`MAX_TEXT_EDIT_OUTPUT_CHARS`): uma substituição maliciosa não derruba a aba. Receitas importadas passam pelo mesmo schema do plano de IA, com limite de tamanho antes do `JSON.parse` |
 
 Cabeçalhos em todas as respostas: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` (câmera, microfone, geolocalização… desligados), `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, `Strict-Transport-Security`. As rotas `/api/*` respondem com `default-src 'none'` e `Cache-Control: no-store`.
 
 ## Checklist antes de publicar
 
+### No GitHub (repositório público)
+
+Estas opções ficam em **Settings** do repositório e não podem ser feitas por código:
+
+1. **Security → Private vulnerability reporting**: ative. É o canal que este documento promete em “Como reportar uma vulnerabilidade”.
+2. **Code security**: ative *Dependabot alerts*, *Dependabot security updates*, *Secret scanning* e **Push protection** (bloqueia o commit de uma chave por engano) e o *Code scanning (CodeQL) – default setup*.
+3. **Branches → regra para `main`**: exigir que o CI (`verify` e `e2e`) passe e bloquear *force push* e exclusão da branch.
+4. **Actions → General**: permissões padrão do `GITHUB_TOKEN` em *Read repository contents*, e exigir aprovação para workflows de quem contribui pela primeira vez.
+5. Nunca coloque `GROQ_API_KEY` em *Secrets* de um workflow que rode código de forks.
+
+### Na hospedagem
+
 1. **Sirva somente por HTTPS** (o HSTS só vale sobre HTTPS).
 2. Configure `GROQ_API_KEY` como variável **do servidor**. Crie uma chave dedicada à produção e **defina um limite de gasto/cota** no painel da Groq: é a proteção definitiva contra custo.
 3. Atrás de proxy ou CDN: confirme que ele define `X-Forwarded-For` (acrescentando o IP real ao final) ou que a plataforma fornece `x-vercel-forwarded-for`/`cf-connecting-ip`. Com **mais de um proxy em cadeia** (ex.: CDN + balanceador), defina `TRUSTED_PROXY_HOPS` com o número deles (o IP do visitante é a entrada que fica essa quantidade de posições antes do fim); com o padrão (1) todos os visitantes seriam vistos como o CDN e dividiriam um único limite. Sem proxy algum, o cliente escolhe o próprio IP: o app usa uma impressão digital de `User-Agent` + `Accept-Language` como chave e só o teto global protege o custo.
 4. Em Vercel/serverless cada instância tem seus próprios limites em memória. Se precisar de limite global rígido, use um armazenamento compartilhado (Redis/KV).
-5. Rode `npm audit --omit=dev` e `npm run test:e2e` contra o build de produção.
+5. Defina `SITE_URL` (origem do site, ex.: `https://seu-dominio.com`); sem ela o sitemap, o `robots.txt` e a prévia de link apontam para `localhost`.
+6. Rode `npm audit` e `npm run test:e2e` contra o build de produção.
+7. **Demo pública sem custo:** se você não configurar `GROQ_API_KEY`, a única rota paga deixa de existir (responde 503) e todo o resto do produto continua funcionando. É a opção mais segura para um portfólio.
 
 ## Riscos conhecidos e aceitos
 

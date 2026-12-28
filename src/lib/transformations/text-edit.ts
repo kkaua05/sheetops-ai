@@ -31,9 +31,14 @@ function rewriteCells(
   dataset: Dataset,
   columns: ColumnTarget[],
   edit: (value: Dataset["rows"][number][string]) => string | null | undefined,
+  /** True when every edit writes the very same string (no new allocation per cell). */
+  sharedOutput = false,
 ): EditResult {
   const changes: CellChange[] = [];
   let tooLong = 0;
+  // Characters of the strings this operation creates. With a shared output the
+  // one string is counted once: it is not copied into each cell.
+  let produced = 0;
   const rows = dataset.rows.map((row, rowIndex) => {
     let next: typeof row | null = null;
     for (const col of columns) {
@@ -43,6 +48,15 @@ function rewriteCells(
       if (typeof after === "string" && after.length > LIMITS.MAX_CELL_TEXT_LENGTH) {
         tooLong += 1;
         continue;
+      }
+      if (typeof after === "string" && !(sharedOutput && produced > 0)) {
+        produced += after.length;
+        if (produced > LIMITS.MAX_TEXT_EDIT_OUTPUT_CHARS) {
+          throw new Error(
+            `Esta edição geraria texto demais (mais de ${LIMITS.MAX_TEXT_EDIT_OUTPUT_CHARS.toLocaleString("pt-BR")} caracteres) e travaria o navegador. ` +
+              "Use um texto de substituição menor ou menos colunas.",
+          );
+        }
       }
       next ??= { ...row };
       next[col.columnId] = after;
@@ -105,5 +119,5 @@ export function applyFillEmpty(dataset: Dataset, op: FillEmptyOperation): EditRe
   if (op.value.trim().length === 0) {
     throw new Error("Informe o valor para preencher as células vazias.");
   }
-  return rewriteCells(dataset, op.columns, (value) => (isEmptyValue(value) ? op.value : undefined));
+  return rewriteCells(dataset, op.columns, (value) => (isEmptyValue(value) ? op.value : undefined), true);
 }

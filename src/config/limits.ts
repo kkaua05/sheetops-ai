@@ -36,6 +36,16 @@ export const LIMITS = {
    */
   MAX_CELL_TEXT_LENGTH: 32_767,
 
+  /**
+   * Most characters one text-editing operation may create across the whole
+   * file (a file is at most 15 MB, so legitimate edits stay far below this).
+   * The per-cell limit alone is not enough: 5 million cells of "a" with a
+   * 1,000-character replacement would still allocate billions of characters
+   * and freeze the tab. This matters because plans come from the AI and
+   * recipes come from files other people wrote.
+   */
+  MAX_TEXT_EDIT_OUTPUT_CHARS: 64_000_000,
+
   /** Most columns one "split into columns" operation may create. */
   MAX_SPLIT_PARTS: 10,
 

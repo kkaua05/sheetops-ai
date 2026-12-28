@@ -20,10 +20,7 @@ export default defineConfig({
     setupFiles: ["./src/tests/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
     exclude: ["node_modules", ".next", "playwright-report", "test-results"],
-    poolOptions: {
-      forks: { execArgv },
-      threads: { execArgv },
-    },
+    execArgv,
   },
   resolve: {
     alias: {
