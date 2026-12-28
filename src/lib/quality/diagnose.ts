@@ -55,7 +55,7 @@ export interface QualityDiagnosis {
 }
 
 /** Columns whose header suggests a person/place name, for title-casing. */
-const NAME_LIKE = /^(nome|name|cliente|contato|respons|cidade|city|munic|bairro|rua|logradouro|endere|estado)/i;
+export const NAME_LIKE = /^(nome|name|cliente|contato|respons|cidade|city|munic|bairro|rua|logradouro|endere|estado)/i;
 
 /** A column is "mostly empty" when more than this share of rows is blank. */
 const MOSTLY_EMPTY_RATIO = 0.2;

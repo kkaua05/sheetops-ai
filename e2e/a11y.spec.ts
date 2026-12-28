@@ -107,6 +107,36 @@ for (const colorScheme of ["light", "dark"] as const) {
       expect(await scan(page)).toEqual([]);
     });
 
+    test("planning panel: mode switch, local assistant plan and AI failure with fallback", async ({ page }) => {
+      await page.route("**/api/ai/status*", (route) => route.fulfill({ json: { configured: true, model: "m", reachable: true } }));
+      await page.route("**/api/ai/plan", (route) =>
+        route.fulfill({ status: 429, json: { error: "O limite diário de uso da IA foi atingido. Use o assistente local, que funciona sem IA, ou tente novamente mais tarde.", code: "daily_limit" } }),
+      );
+      await page.goto("/workspace");
+      await page.getByRole("button", { name: "Usar planilha de exemplo" }).click();
+      await expect(page.getByRole("heading", { name: "exemplo-clientes.csv" })).toBeVisible();
+      await page.getByRole("button", { name: "Limpeza com IA" }).click();
+      await expect(page.getByText(/IA conectada/)).toBeVisible();
+      expect(await scan(page)).toEqual([]);
+
+      // AI failure with the local assistant offered.
+      await page.getByLabel("Instrução para a IA").fill("padronize os telefones e as datas");
+      await page.getByRole("button", { name: "Gerar plano" }).click();
+      await expect(page.getByRole("button", { name: "Usar o assistente local com esta instrução" })).toBeVisible();
+      expect(await scan(page)).toEqual([]);
+
+      // Local plan with a warning, and the list of what it understands open.
+      await page.getByRole("button", { name: "Usar o assistente local com esta instrução" }).click();
+      await expect(page.getByText(/Assistente local: 2 operações/)).toBeVisible();
+      await page.getByText("O que o assistente local entende").click();
+      expect(await scan(page)).toEqual([]);
+
+      await page.getByLabel("Instrução para o assistente local").fill("faça um café");
+      await page.getByRole("button", { name: "Gerar plano" }).click();
+      await expect(page.getByText(/Não entendi/)).toBeVisible();
+      expect(await scan(page)).toEqual([]);
+    });
+
     for (const moduleName of ["Visão geral", "Qualidade", "Limpeza com IA", "Consolidar", "Comparar", "Reconciliar"]) {
       test(`workspace: ${moduleName}`, async ({ page }) => {
         await loadSample(page);

@@ -6,7 +6,8 @@
  * read from the environment and never exposed to the client.
  *
  * Guards, in order: same-origin check, per-client rate limit, body size cap,
- * request schema validation. The Groq response is validated with
+ * request schema validation, then the budgets that protect the bill (global
+ * per-minute ceiling and the daily limits). The Groq response is validated with
  * `operationPlanSchema` and checked against the dataset's real columns before
  * being returned.
  */
@@ -18,10 +19,13 @@ import { createRateLimiter } from "@/lib/server/rate-limit";
 import { clientKey, hasJsonContentType, isCrossOrigin } from "@/lib/server/request-guards";
 import { describeError } from "@/lib/server/safe-log";
 import {
+  AI_DAILY_WINDOW_MS,
   AI_GLOBAL_RATE_LIMIT_MAX_REQUESTS,
   AI_MAX_REQUEST_BYTES,
   AI_RATE_LIMIT_MAX_REQUESTS,
   AI_RATE_LIMIT_WINDOW_MS,
+  resolveDailyClientLimit,
+  resolveDailyGlobalLimit,
 } from "@/config/ai";
 
 export const runtime = "nodejs";
@@ -36,6 +40,11 @@ const globalLimiter = createRateLimiter({
   limit: AI_GLOBAL_RATE_LIMIT_MAX_REQUESTS,
   windowMs: AI_RATE_LIMIT_WINDOW_MS,
 });
+
+// Daily budgets: what one visitor may spend, and what everybody together may.
+// Charged only by requests that would reach the paid provider.
+const dailyClientLimiter = createRateLimiter({ limit: resolveDailyClientLimit(), windowMs: AI_DAILY_WINDOW_MS });
+const dailyGlobalLimiter = createRateLimiter({ limit: resolveDailyGlobalLimit(), windowMs: AI_DAILY_WINDOW_MS });
 
 /** Responses are per-user and may reflect private column names: never cache. */
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -76,10 +85,11 @@ export async function POST(request: Request) {
     return json({ error: "Origem não permitida." }, 403);
   }
 
-  const limit = rateLimiter.check(clientKey(request));
+  const client = clientKey(request);
+  const limit = rateLimiter.check(client);
   if (!limit.allowed) {
     return json(
-      { error: "Muitas solicitações. Aguarde um instante e tente novamente." },
+      { error: "Muitas solicitações. Aguarde um instante e tente novamente.", code: "rate_limited" },
       429,
       { "Retry-After": String(limit.retryAfterSeconds) },
     );
@@ -107,16 +117,34 @@ export async function POST(request: Request) {
     return json({ error: "Requisição inválida." }, 400);
   }
 
-  // The global ceiling is charged only by requests that would reach the paid
-  // provider, so malformed junk cannot use it up and lock real users out.
-  const overall = globalLimiter.check("all");
+  // The budgets are charged only by requests that would reach the paid
+  // provider, so malformed junk cannot use them up and lock real users out.
+  // All of them are consulted BEFORE any is charged: a request refused by one
+  // budget must not spend the quota of the others.
+  const dailyClient = dailyClientLimiter.peek(client);
+  const dailyGlobal = dailyGlobalLimiter.peek("all");
+  if (!dailyClient.allowed || !dailyGlobal.allowed) {
+    const wait = Math.max(dailyClient.retryAfterSeconds, dailyGlobal.retryAfterSeconds);
+    return json(
+      {
+        error: "O limite diário de uso da IA foi atingido. Use o assistente local, que funciona sem IA, ou tente novamente mais tarde.",
+        code: "daily_limit",
+      },
+      429,
+      { "Retry-After": String(wait) },
+    );
+  }
+  const overall = globalLimiter.peek("all");
   if (!overall.allowed) {
     return json(
-      { error: "Muitas solicitações. Aguarde um instante e tente novamente." },
+      { error: "Muitas solicitações. Aguarde um instante e tente novamente.", code: "rate_limited" },
       429,
       { "Retry-After": String(overall.retryAfterSeconds) },
     );
   }
+  globalLimiter.check("all");
+  dailyClientLimiter.check(client);
+  dailyGlobalLimiter.check("all");
 
   try {
     const result = await generatePlan(parsed.data.prompt, parsed.data.datasets);
@@ -126,7 +154,7 @@ export async function POST(request: Request) {
     return json({ plan: result.plan }, 200);
   } catch (error) {
     if (error instanceof AiNotConfiguredError) {
-      return json({ error: "O planejamento por IA não está configurado neste ambiente." }, 503);
+      return json({ error: "O planejamento por IA não está configurado neste ambiente.", code: "unavailable" }, 503);
     }
     console.error("[ai/plan] unexpected error:", describeError(error));
     return json({ error: "Erro interno do servidor." }, 500);

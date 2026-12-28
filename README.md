@@ -87,6 +87,15 @@ O SheetOps AI foi construído com os seguintes princípios:
 - Indicador de conexão: a tela informa se a IA está conectada (chave e modelo verificados) ou como configurá-la.
 - Ferramentas manuais continuam disponíveis sem uma chave do Groq configurada.
 
+### Assistente local (sem IA)
+
+A tela **Limpeza com IA** tem dois modos que geram o **mesmo tipo de plano** (revisão, desmarcar operações, aplicar, desfazer, salvar como receita):
+
+- **IA:** entende pedidos livres (padrão quando a IA está disponível).
+- **Assistente local:** lê a instrução em português **no próprio navegador**, sem IA, sem chave e sem enviar nada para fora. Entende pedidos como *"remova espaços extras"*, *"padronize os telefones e as datas"*, *"formate os CPFs"*, *"coloque os nomes em maiúsculas"*, *"remova linhas duplicadas e vazias"*, *"remova os acentos"*, *"substitua "SP" por "São Paulo" na coluna Estado"*, *"preencha os vazios da coluna Cidade com "N/D""*, *"ordene por Nome de A a Z"*, *"exclua a coluna Observações"* e *"limpe tudo"*.
+- O que o assistente não entende é **avisado, nunca adivinhado**; uma operação que não mudaria nada fica de fora do plano com um aviso, e as quantidades do plano são as da execução real.
+- Se a IA não estiver ativada na hospedagem, falhar ou atingir o limite diário, a tela usa/oferece o assistente local ("Usar o assistente local com esta instrução"): o visitante nunca fica sem caminho.
+
 ### Exportação segura
 
 - Exportação do resultado transformado em CSV ou XLSX.
@@ -182,7 +191,17 @@ Reinicie o servidor (`npm run dev`) após alterar o arquivo. Para confirmar a co
 modelo foram aceitos pela Groq, ou explica o que corrigir. O mesmo diagnóstico está em
 `GET /api/ai/status?probe=1` (nunca retorna a chave).
 
-Nunca utilize o prefixo `NEXT_PUBLIC_` nessa chave. Sem ela, todas as operações locais continuam disponíveis; somente o planejamento por IA fica desabilitado.
+Nunca utilize o prefixo `NEXT_PUBLIC_` nessa chave. Sem ela, todas as operações locais continuam disponíveis e o **assistente local** faz o planejamento sem IA; somente o modo IA fica desabilitado.
+
+Proteção de custo para quem publica com chave (variáveis opcionais, só no servidor):
+
+| Variável | Padrão | Efeito |
+| --- | --- | --- |
+| `AI_DAILY_CLIENT_LIMIT` | 30 | Pedidos de IA por visitante em 24 h; acima disso a API responde 429 e a tela oferece o assistente local |
+| `AI_DAILY_GLOBAL_LIMIT` | 500 | Pedidos de IA do site inteiro em 24 h (teto de custo) |
+| `AI_DISABLED` | desligado | `1`/`true`/`yes`/`on` desliga a IA sem remover a chave (a API responde 503 e a tela usa o assistente local) |
+
+Em produção a tela nunca mostra nomes de variáveis ou detalhes da chave aos visitantes; o diagnóstico técnico só aparece fora de produção.
 
 ## Scripts disponíveis
 
@@ -232,7 +251,7 @@ O modelo de ameaças completo, o checklist de publicação e os riscos aceitos e
 
 ## Deploy
 
-A aplicação pode ser publicada na Vercel ou em qualquer plataforma compatível com Next.js. Para habilitar o planejamento por IA em produção, configure `GROQ_API_KEY` como variável de ambiente server-side. O fluxo local de planilhas não precisa de banco de dados nem de armazenamento de arquivos.
+A aplicação pode ser publicada na Vercel ou em qualquer plataforma compatível com Next.js. Para habilitar o modo IA em produção, configure `GROQ_API_KEY` como variável de ambiente server-side (e defina um limite de gasto no painel da Groq); sem a chave a aplicação funciona normalmente com o assistente local. O fluxo local de planilhas não precisa de banco de dados nem de armazenamento de arquivos.
 
 ## Status do projeto
 

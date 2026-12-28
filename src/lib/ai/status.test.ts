@@ -95,3 +95,72 @@ describe("getAiStatus", () => {
     }
   });
 });
+
+describe("getAiStatus reasons and production wording", () => {
+  const probeWith = (error: unknown) => getAiStatus({ probe: true, listModels: vi.fn().mockRejectedValue(error) });
+
+  it("gives every problem a stable reason code", async () => {
+    vi.stubEnv("GROQ_API_KEY", "");
+    expect((await getAiStatus()).reason).toBe("not_configured");
+
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    expect((await probeWith(apiError(401))).reason).toBe("key_rejected");
+    resetStatusCache();
+    expect((await probeWith(apiError(404))).reason).toBe("model_unavailable");
+    resetStatusCache();
+    expect((await probeWith(apiError(429))).reason).toBe("rate_limited");
+    resetStatusCache();
+    expect((await probeWith(new APIConnectionTimeoutError())).reason).toBe("unreachable");
+    resetStatusCache();
+    expect((await probeWith(new Error("???"))).reason).toBe("unreachable");
+    resetStatusCache();
+
+    vi.stubEnv("GROQ_MODEL", "falta/modelo");
+    const missing = await getAiStatus({ probe: true, listModels: vi.fn().mockResolvedValue(["outro/modelo"]) });
+    expect(missing).toMatchObject({ reachable: false, reason: "model_unavailable" });
+  });
+
+  it("a healthy status carries no reason", async () => {
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    const status = await getAiStatus({ probe: true, listModels: vi.fn().mockResolvedValue(["openai/gpt-oss-120b"]) });
+    expect(status.reason).toBeUndefined();
+  });
+
+  it("AI_DISABLED switches the AI off even with a valid key, and says why", async () => {
+    vi.stubEnv("GROQ_API_KEY", "test-key");
+    for (const on of ["1", "true", "TRUE", "yes", "on", " 1 "]) {
+      vi.stubEnv("AI_DISABLED", on);
+      const status = await getAiStatus({ probe: true });
+      expect(status, on).toMatchObject({ configured: false, reason: "disabled" });
+    }
+    for (const off of ["", "0", "false", "no", "off", "maybe"]) {
+      vi.stubEnv("AI_DISABLED", off);
+      expect((await getAiStatus()).configured, off).toBe(true);
+    }
+  });
+
+  it("visitors of a production site get the reason but no text that names environment variables", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("GROQ_API_KEY", "");
+    const none = await getAiStatus({ probe: true });
+    expect(none).toEqual({ configured: false, reason: "not_configured" });
+
+    vi.stubEnv("GROQ_API_KEY", "gsk_secret");
+    for (const error of [apiError(401), apiError(404), apiError(429), apiError(500), new APIConnectionTimeoutError()]) {
+      resetStatusCache();
+      const status = await probeWith(error);
+      expect(status.message, `status ${JSON.stringify(status)}`).toBeUndefined();
+      expect(status.reason).toBeDefined();
+      expect(JSON.stringify(status)).not.toMatch(/GROQ|\.env|gsk_/);
+    }
+
+    vi.stubEnv("AI_DISABLED", "1");
+    expect(await getAiStatus()).toEqual({ configured: false, reason: "disabled" });
+  });
+
+  it("outside production the technical message is still there for whoever runs the server", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("GROQ_API_KEY", "");
+    expect((await getAiStatus()).message).toContain("GROQ_API_KEY");
+  });
+});

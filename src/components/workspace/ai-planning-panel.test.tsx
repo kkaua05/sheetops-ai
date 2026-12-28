@@ -68,16 +68,42 @@ const generateButton = () => screen.getByRole("button", { name: /Gerar plano|Int
 
 afterEach(() => vi.unstubAllGlobals());
 
+const localPromptBox = () => screen.getByLabelText("Instrução para o assistente local");
+const modeRadio = (name: RegExp) => screen.getByRole("radio", { name });
+
 describe("AiPlanningPanel - availability", () => {
-  it("explains how to enable the AI and blocks generation when no key is configured", async () => {
-    mockServer({
-      status: () => reply(200, { configured: false, message: "Defina GROQ_API_KEY no arquivo .env.local e reinicie." }),
+  it("works without AI when none is configured: no technical text, local assistant ready", async () => {
+    const { planRequests } = mockServer({
+      status: () => reply(200, { configured: false, reason: "not_configured" }),
     });
     renderPanel();
 
-    expect(await screen.findByText(/Defina GROQ_API_KEY/)).toBeInTheDocument();
-    fireEvent.change(promptBox(), { target: { value: "remova duplicados" } });
-    expect(generateButton()).toBeDisabled();
+    expect(await screen.findByText(/A IA não está ativada nesta versão/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/GROQ|\.env|chave de API/i);
+    // Nothing to choose between: the mode switch is not offered.
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+
+    fireEvent.change(localPromptBox(), { target: { value: "remova espaços extras" } });
+    expect(generateButton()).toBeEnabled();
+    fireEvent.click(generateButton());
+    expect(await screen.findByText("Plano de operações")).toBeInTheDocument();
+    expect(screen.getByText(/Remove espaços extras em "Nome"/)).toBeInTheDocument();
+    expect(planRequests).toHaveLength(0);
+  });
+
+  it("shows the technical hint, marked as for whoever hosts, when the server sends one", async () => {
+    mockServer({
+      status: () => reply(200, { configured: false, reason: "not_configured", message: "Defina GROQ_API_KEY no arquivo .env.local." }),
+    });
+    renderPanel();
+    expect(await screen.findByText(/Para quem hospeda: Defina GROQ_API_KEY/)).toBeInTheDocument();
+  });
+
+  it("treats a switched-off AI like a missing one", async () => {
+    mockServer({ status: () => reply(200, { configured: false, reason: "disabled" }) });
+    renderPanel();
+    expect(await screen.findByText(/A IA não está ativada/)).toBeInTheDocument();
+    expect(localPromptBox()).toBeInTheDocument();
   });
 
   it("shows the connected model when the probe succeeds", async () => {
@@ -86,13 +112,14 @@ describe("AiPlanningPanel - availability", () => {
     expect(await screen.findByText(/IA conectada · modelo openai\/gpt-oss-120b/)).toBeInTheDocument();
   });
 
-  it("warns but still lets the user try when the probe fails", async () => {
+  it("warns, without technical words, but still lets the user try when the probe fails", async () => {
     mockServer({
-      status: () => reply(200, { configured: true, model: "m", reachable: false, message: "A Groq recusou a chave de API." }),
+      status: () => reply(200, { configured: true, model: "m", reachable: false, reason: "key_rejected" }),
     });
     renderPanel();
 
-    expect(await screen.findByText(/recusou a chave/)).toBeInTheDocument();
+    expect(await screen.findByText(/A IA está indisponível no momento/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/chave|GROQ/i);
     fireEvent.change(promptBox(), { target: { value: "x" } });
     expect(generateButton()).toBeEnabled();
   });
@@ -103,6 +130,123 @@ describe("AiPlanningPanel - availability", () => {
 
     fireEvent.change(promptBox(), { target: { value: "x" } });
     await waitFor(() => expect(generateButton()).toBeEnabled());
+  });
+});
+
+describe("AiPlanningPanel - local assistant", () => {
+  it("can be chosen while the AI is available, and then sends nothing to the server", async () => {
+    const { planRequests, fetchMock } = mockServer({});
+    renderPanel();
+    await screen.findByText(/IA conectada/);
+    expect(modeRadio(/^IA/)).toBeChecked();
+
+    fireEvent.click(modeRadio(/Assistente local/));
+    expect(modeRadio(/Assistente local/)).toBeChecked();
+    const calls = fetchMock.mock.calls.length;
+
+    fireEvent.change(localPromptBox(), { target: { value: "coloque os nomes em maiúsculas" } });
+    fireEvent.click(generateButton());
+    expect(await screen.findByText("Plano de operações")).toBeInTheDocument();
+    expect(screen.getByText(/Assistente local: 1 operação \(sem IA/)).toBeInTheDocument();
+    expect(planRequests).toHaveLength(0);
+    expect(fetchMock.mock.calls.length).toBe(calls);
+  });
+
+  it("applies a local plan to the file like any other plan", async () => {
+    mockServer({ status: () => reply(200, { configured: false, reason: "not_configured" }) });
+    renderPanel();
+    await screen.findByText(/A IA não está ativada/);
+
+    fireEvent.change(localPromptBox(), { target: { value: "remova espaços extras" } });
+    fireEvent.click(generateButton());
+    await screen.findByText("Plano de operações");
+    fireEvent.click(screen.getByRole("button", { name: /Aplicar operações \(1\/1\)/ }));
+
+    const result = (await screen.findByText("Operações aplicadas")).closest("div")!.parentElement!;
+    expect(within(result).getAllByRole("cell")[3].textContent).toBe("ana");
+  });
+
+  it("explains what it did not understand instead of guessing", async () => {
+    mockServer({ status: () => reply(200, { configured: false, reason: "not_configured" }) });
+    renderPanel();
+    await screen.findByText(/A IA não está ativada/);
+
+    fireEvent.change(localPromptBox(), { target: { value: "faça um café" } });
+    fireEvent.click(generateButton());
+    expect(await screen.findByText(/Não entendi/)).toBeInTheDocument();
+    expect(screen.getByText("Nenhuma operação foi sugerida para esta instrução.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Aplicar operações/ })).toBeDisabled();
+  });
+
+  it("lists what it understands and fills the prompt from an example", async () => {
+    mockServer({ status: () => reply(200, { configured: false, reason: "not_configured" }) });
+    renderPanel();
+    await screen.findByText(/A IA não está ativada/);
+
+    fireEvent.click(screen.getByText("O que o assistente local entende"));
+    fireEvent.click(screen.getByRole("button", { name: "Remova os acentos." }));
+    expect((localPromptBox() as HTMLTextAreaElement).value).toBe("Remova os acentos.");
+  });
+
+  it("offers the local assistant when the AI fails, and uses the same instruction", async () => {
+    const { planRequests } = mockServer({
+      plan: () => reply(429, { error: "O limite diário de uso da IA foi atingido.", code: "daily_limit" }),
+    });
+    renderPanel();
+    await screen.findByText(/IA conectada/);
+
+    fireEvent.change(promptBox(), { target: { value: "remova espaços extras" } });
+    fireEvent.click(generateButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent("limite diário");
+
+    fireEvent.click(screen.getByRole("button", { name: "Usar o assistente local com esta instrução" }));
+    expect(await screen.findByText("Plano de operações")).toBeInTheDocument();
+    expect(screen.getByText(/Assistente local: 1 operação/)).toBeInTheDocument();
+    expect(modeRadio(/Assistente local/)).toBeChecked();
+    expect(planRequests).toHaveLength(1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("stops offering the AI when the server says it is unavailable", async () => {
+    mockServer({ plan: () => reply(503, { error: "A IA não está disponível neste servidor.", code: "unavailable" }) });
+    renderPanel();
+    await screen.findByText(/IA conectada/);
+
+    fireEvent.change(promptBox(), { target: { value: "remova espaços extras" } });
+    fireEvent.click(generateButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent("não está disponível");
+
+    // From now on the local assistant is the only way: no switch, local prompt.
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(localPromptBox()).toBeInTheDocument();
+  });
+
+  it("does not offer the local assistant for a local failure", async () => {
+    mockServer({ status: () => reply(200, { configured: false, reason: "not_configured" }) });
+    renderPanel();
+    await screen.findByText(/A IA não está ativada/);
+    expect(screen.queryByRole("button", { name: /Usar o assistente local com esta instrução/ })).not.toBeInTheDocument();
+  });
+
+  it("does not turn a plan into the wrong file when the file changes while it is being made", async () => {
+    mockServer({ status: () => reply(200, { configured: false, reason: "not_configured" }) });
+    const other = makeDataset([{ id: "x", name: "Outra" }], [{ x: " a " }]);
+    const view = (current: typeof dataset) => (
+      <ToastProvider>
+        <WorkspaceProvider>
+          <AiPlanningPanel dataset={current} />
+        </WorkspaceProvider>
+      </ToastProvider>
+    );
+    const { rerender } = render(view(dataset));
+    await screen.findByText(/A IA não está ativada/);
+
+    fireEvent.change(localPromptBox(), { target: { value: "remova espaços extras" } });
+    fireEvent.click(generateButton());
+    rerender(view(other));
+
+    await waitFor(() => expect(generateButton()).toBeEnabled());
+    expect(screen.queryByText("Plano de operações")).not.toBeInTheDocument();
   });
 });
 

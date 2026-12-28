@@ -14,7 +14,14 @@ export interface RateLimitResult {
 }
 
 export interface RateLimiter {
+  /** Counts the request when it is allowed. */
   check: (key: string, now?: number) => RateLimitResult;
+  /**
+   * Same verdict as `check` WITHOUT counting anything. A route that has several
+   * limits peeks at all of them first and only then charges them, so a request
+   * refused by one limit does not use up the quota of the others.
+   */
+  peek: (key: string, now?: number) => RateLimitResult;
 }
 
 /** Upper bound on tracked clients, so the map cannot grow without limit. */
@@ -51,7 +58,19 @@ export function createRateLimiter(options: {
     }
   }
 
+  /** The verdict for `key` given its counted hits; never changes the table. */
+  function verdict(recent: number[], now: number): RateLimitResult {
+    if (recent.length < limit) return { allowed: true, retryAfterSeconds: 0 };
+    const retryAfterMs = windowMs - (now - (recent[0] ?? now));
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(retryAfterMs / 1000)) };
+  }
+
   return {
+    peek(key, now = Date.now()) {
+      const existing = hits.get(key);
+      return verdict(existing ? existing.filter((t) => now - t < windowMs) : [], now);
+    },
+
     check(key, now = Date.now()) {
       dropExpired(now);
 

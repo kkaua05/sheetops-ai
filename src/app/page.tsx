@@ -44,7 +44,7 @@ const FEATURES = [
     number: "02",
     icon: Wand2,
     title: "Limpeza com IA",
-    description: "Descreva o que quer em português e revise o plano antes de aplicar. A IA nunca vê o conteúdo das células, só nomes de colunas e contagens.",
+    description: "Descreva o que quer em português e revise o plano antes de aplicar. A IA nunca vê o conteúdo das células, só nomes de colunas e contagens. Sem IA, o assistente local faz o mesmo no seu navegador.",
   },
   {
     number: "03",

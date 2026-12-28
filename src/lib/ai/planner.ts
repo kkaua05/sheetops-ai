@@ -40,7 +40,7 @@ import {
   GROQ_TEMPERATURE,
   GROQ_TIMEOUT_MS,
   GROQ_TOTAL_DEADLINE_MS,
-  isGroqConfigured,
+  isAiEnabled,
   reasoningEffortFor,
   resolveGroqModel,
 } from "@/config/ai";
@@ -320,7 +320,7 @@ export async function generatePlan(
   datasets: AiDatasetProfile[],
   deps: PlannerDeps = {},
 ): Promise<PlanResult> {
-  if (!deps.complete && !isGroqConfigured()) {
+  if (!deps.complete && !isAiEnabled()) {
     throw new AiNotConfiguredError();
   }
 

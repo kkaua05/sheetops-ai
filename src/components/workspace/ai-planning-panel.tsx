@@ -2,12 +2,18 @@
 
 /**
  * AiPlanningPanel — lets the user describe a transformation in natural
- * language, sends a sanitized profile of the ACTIVE dataset to the AI planner,
- * and shows the resulting plan. The user reviews it, can untick operations
- * they do not want, and applies the rest.
+ * language and shows the resulting plan. The user reviews it, can untick
+ * operations they do not want, and applies the rest.
  *
- * It also checks up front whether the AI integration is available, so a
- * missing or rejected API key is explained before the user types a prompt.
+ * Two ways of reading the instruction, both producing the same plan:
+ * - the AI: a sanitized profile of the ACTIVE dataset (never cell values) goes
+ *   to the planner on the server;
+ * - the local assistant (`planLocally`): a fixed vocabulary read entirely in the
+ *   browser. It works without any key, so a visitor of a deployment without AI
+ *   (or one whose AI failed or hit its daily limit) is never left stuck.
+ *
+ * It checks up front whether the AI is available. The AI is the default when
+ * it is; otherwise the local assistant is used and the AI is simply not offered.
  */
 
 import * as React from "react";
@@ -17,6 +23,8 @@ import { useWorkspace } from "@/components/workspace/workspace-context";
 import { getProfile } from "@/lib/quality/analysis";
 import { AiPrivacyError, sanitizeDatasetProfiles } from "@/lib/ai/sanitize-ai-context";
 import { buildPromptSuggestions } from "@/lib/ai/suggestions";
+import { LOCAL_ASSISTANT_EXAMPLES, planLocally } from "@/lib/ai/local-planner";
+import { availabilityFromStatus, type Availability, type AiStatusResponse } from "@/lib/ai/availability";
 import { executePlan } from "@/lib/transformations/engine";
 import { ChangesPreview } from "@/components/workspace/changes-preview";
 import { SaveRecipeButton } from "@/components/workspace/recipes-panel";
@@ -32,6 +40,7 @@ import {
   Textarea,
 } from "@/components/ui/primitives";
 import { AlertCircle, CheckCircle2, Filter, Info, Sparkles, Wand2 } from "lucide-react";
+import { cn } from "@/lib/cn";
 import { LIMITS } from "@/config/limits";
 import { useToast } from "@/components/ui/toast";
 
@@ -77,21 +86,12 @@ const DESTRUCTIVE: ReadonlySet<Operation["type"]> = new Set([
 /** Browser-side wait; the server enforces its own, shorter, deadline. */
 const REQUEST_TIMEOUT_MS = 75_000;
 
-type Availability =
-  | { state: "checking" }
-  | { state: "ready"; model: string }
-  /** Key missing: planning cannot work, the button is disabled. */
-  | { state: "unavailable"; message: string }
-  /** Key present but the probe failed: warn, but let the user try. */
-  | { state: "degraded"; message: string }
-  /** Could not even ask: stay out of the way. */
-  | { state: "unknown" };
+type Mode = "ai" | "local";
 
-interface AiStatusResponse {
-  configured: boolean;
-  model?: string;
-  reachable?: boolean;
-  message?: string;
+interface PlanError {
+  message: string;
+  /** The AI failed: offer the local assistant with the same instruction. */
+  offerLocal: boolean;
 }
 
 function operationSummary(op: Operation): string {
@@ -116,7 +116,10 @@ function AvailabilityNotice({ availability }: { availability: Availability }) {
         className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning"
       >
         <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <span>{availability.message}</span>
+        <span>
+          {availability.message}
+          {availability.hint && <span className="mt-1 block text-xs">Para quem hospeda: {availability.hint}</span>}
+        </span>
       </div>
     );
   }
@@ -131,12 +134,49 @@ function AvailabilityNotice({ availability }: { availability: Availability }) {
   return null;
 }
 
+/** "IA" or "Assistente local": a pair of native radio buttons, so keyboard and screen readers just work. */
+function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => void }) {
+  const options: Array<{ value: Mode; label: string; hint: string }> = [
+    { value: "ai", label: "IA", hint: "entende pedidos livres" },
+    { value: "local", label: "Assistente local", hint: "sem IA, no navegador" },
+  ];
+  return (
+    <fieldset className="min-w-0">
+      <legend className="sr-only">Como interpretar a instrução</legend>
+      <div className="inline-flex flex-wrap gap-1 rounded-lg border border-border bg-muted/40 p-1">
+        {options.map((option) => (
+          <label key={option.value} className="relative cursor-pointer">
+            <input
+              type="radio"
+              name="planning-mode"
+              value={option.value}
+              checked={mode === option.value}
+              onChange={() => onChange(option.value)}
+              className="peer sr-only"
+            />
+            <span
+              className={cn(
+                "flex flex-col rounded-md px-3 py-1.5 text-sm font-medium transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-primary",
+                mode === option.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {option.label}
+              <span className="text-xs font-normal text-muted-foreground">{option.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function AiPlanningPanel({ dataset }: { dataset: Dataset }) {
   const { setPlan, plan, applyResult, lastResult } = useWorkspace();
   const { toast } = useToast();
   const [prompt, setPrompt] = React.useState("");
   const [loading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<PlanError | null>(null);
+  const [preferred, setPreferred] = React.useState<Mode | null>(null);
   const [applying, setApplying] = React.useState(false);
   const [availability, setAvailability] = React.useState<Availability>({ state: "checking" });
 
@@ -153,18 +193,21 @@ export function AiPlanningPanel({ dataset }: { dataset: Dataset }) {
 
   const suggestions = React.useMemo(() => buildPromptSuggestions(getProfile(dataset)), [dataset]);
 
+  // The AI is the default when it can be used; without it only the local assistant exists.
+  const mode: Mode = availability.state === "unavailable" ? "local" : (preferred ?? "ai");
+
+  // A plan produced after the visitor switched files would belong to the wrong file.
+  const latestDataset = React.useRef(dataset);
+  React.useEffect(() => {
+    latestDataset.current = dataset;
+  }, [dataset]);
+
   React.useEffect(() => {
     const controller = new AbortController();
     fetch("/api/ai/status?probe=1", { signal: controller.signal })
       .then((response) => (response.ok ? (response.json() as Promise<AiStatusResponse>) : Promise.reject(new Error("status"))))
       .then((status) => {
-        if (!status.configured) {
-          setAvailability({ state: "unavailable", message: status.message ?? "A IA não está configurada." });
-        } else if (status.reachable === false) {
-          setAvailability({ state: "degraded", message: status.message ?? "Não foi possível validar a conexão com a IA." });
-        } else {
-          setAvailability({ state: "ready", model: status.model ?? "" });
-        }
+        setAvailability(availabilityFromStatus(status));
       })
       .catch(() => {
         if (!controller.signal.aborted) setAvailability({ state: "unknown" });
@@ -172,55 +215,88 @@ export function AiPlanningPanel({ dataset }: { dataset: Dataset }) {
     return () => controller.abort();
   }, []);
 
-  const canGenerate = prompt.trim().length > 0 && !loading && availability.state !== "unavailable";
+  const canGenerate = prompt.trim().length > 0 && !loading;
+
+  /** The local assistant: nothing is sent anywhere. */
+  const generateLocally = React.useCallback(
+    async (text: string) => {
+      setLoading(true);
+      setError(null);
+      try {
+        // Let the "interpreting" state paint before the (synchronous) work starts.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (latestDataset.current !== dataset) return;
+        setPlan(planLocally(text, dataset));
+      } catch {
+        setError({ message: "O assistente local não conseguiu interpretar esta instrução. Tente escrevê-la de outro jeito.", offerLocal: false });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [dataset, setPlan],
+  );
+
+  const generateWithAi = React.useCallback(
+    async (text: string) => {
+      setLoading(true);
+      setError(null);
+      const fail = (message: string) => setError({ message, offerLocal: true });
+      try {
+        // Only the active dataset is described to the AI: the plan is applied to
+        // that file, so extra files would just add ambiguity (and expose more
+        // column names than necessary).
+        const profiles = sanitizeDatasetProfiles([{ profile: getProfile(dataset), dataset }]);
+
+        const response = await fetch("/api/ai/plan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: text, datasets: profiles }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+
+        // Error pages from a proxy/platform are not JSON.
+        const data = (await response.json().catch(() => null)) as {
+          plan?: OperationPlan;
+          error?: string;
+          code?: string;
+        } | null;
+
+        if (!response.ok || !data?.plan) {
+          // The server says the AI is switched off here: from now on, offer only the local assistant.
+          if (data?.code === "unavailable") setAvailability(availabilityFromStatus({ configured: false }));
+          fail(data?.error ?? "Não foi possível gerar o plano.");
+          return;
+        }
+
+        if (latestDataset.current !== dataset) return;
+        setPlan(data.plan);
+      } catch (caught) {
+        if (caught instanceof AiPrivacyError) {
+          // Raised before any request: nothing left the browser.
+          fail(caught.message);
+          return;
+        }
+        const timedOut = caught instanceof DOMException && caught.name === "TimeoutError";
+        fail(timedOut ? "A IA demorou demais para responder. Tente novamente." : "Falha de conexão ao gerar o plano.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [dataset, setPlan],
+  );
 
   const handleGenerate = React.useCallback(async () => {
-    if (!prompt.trim()) return;
-    setLoading(true);
-    setError(null);
-    try {
-      // Only the active dataset is described to the AI: the plan is applied to
-      // that file, so extra files would just add ambiguity (and expose more
-      // column names than necessary).
-      const profiles = sanitizeDatasetProfiles([
-        { profile: getProfile(dataset), dataset },
-      ]);
+    const text = prompt.trim();
+    if (!text || loading) return;
+    await (mode === "local" ? generateLocally(text) : generateWithAi(text));
+  }, [prompt, loading, mode, generateLocally, generateWithAi]);
 
-      const response = await fetch("/api/ai/plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: prompt.trim(), datasets: profiles }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-
-      // Error pages from a proxy/platform are not JSON.
-      const data = (await response.json().catch(() => null)) as {
-        plan?: OperationPlan;
-        error?: string;
-      } | null;
-
-      if (!response.ok || !data?.plan) {
-        setError(data?.error ?? "Não foi possível gerar o plano.");
-        return;
-      }
-
-      setPlan(data.plan);
-    } catch (caught) {
-      if (caught instanceof AiPrivacyError) {
-        // Raised before any request: nothing left the browser.
-        setError(caught.message);
-        return;
-      }
-      const timedOut = caught instanceof DOMException && caught.name === "TimeoutError";
-      setError(
-        timedOut
-          ? "A IA demorou demais para responder. Tente novamente."
-          : "Falha de conexão ao gerar o plano.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [prompt, dataset, setPlan]);
+  /** "Use the local assistant with this instruction" after the AI failed. */
+  const handleUseLocal = React.useCallback(async () => {
+    const text = prompt.trim();
+    setPreferred("local");
+    if (text) await generateLocally(text);
+  }, [prompt, generateLocally]);
 
   const selectedOperations = plan ? plan.operations.filter((_, index) => !skipped.has(index)) : [];
 
@@ -259,11 +335,17 @@ export function AiPlanningPanel({ dataset }: { dataset: Dataset }) {
             Limpeza inteligente
           </CardTitle>
           <CardDescription>
-            Descreva em linguagem natural o que deseja corrigir nos dados. A IA cria um plano seguro antes de alterar qualquer coisa.
+            {mode === "local"
+              ? "Escreva em português o que deseja corrigir. O assistente local entende pedidos comuns, funciona sem IA e roda inteiro no seu navegador: nada é enviado para fora."
+              : "Descreva em linguagem natural o que deseja corrigir nos dados. A IA cria um plano seguro antes de alterar qualquer coisa."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <AvailabilityNotice availability={availability} />
+
+          {availability.state !== "unavailable" && (
+            <ModeSwitch mode={mode} onChange={(next) => { setPreferred(next); setError(null); }} />
+          )}
 
           {suggestions.length > 0 && (
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sugestões de instrução">
@@ -280,6 +362,28 @@ export function AiPlanningPanel({ dataset }: { dataset: Dataset }) {
             </div>
           )}
 
+          {mode === "local" && (
+            <details className="rounded-md border border-border bg-muted/30 p-3 text-sm">
+              <summary className="cursor-pointer font-medium">O que o assistente local entende</summary>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Cite colunas pelo nome e escreva textos entre aspas. O que não for entendido é avisado, nunca adivinhado. Clique num exemplo para usá-lo:
+              </p>
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {LOCAL_ASSISTANT_EXAMPLES.map((example) => (
+                  <li key={example}>
+                    <button
+                      type="button"
+                      onClick={() => setPrompt(example)}
+                      className="rounded-full border border-border bg-card px-3 py-1 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                    >
+                      {example}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
           <Textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
@@ -289,10 +393,14 @@ export function AiPlanningPanel({ dataset }: { dataset: Dataset }) {
                 void handleGenerate();
               }
             }}
-            placeholder="Ex.: remova linhas duplicadas, normalize telefones e mantenha apenas clientes do plano 420MB."
+            placeholder={
+              mode === "local"
+                ? 'Ex.: remova espaços extras, padronize os telefones e as datas e remova linhas duplicadas.'
+                : "Ex.: remova linhas duplicadas, normalize telefones e mantenha apenas clientes do plano 420MB."
+            }
             rows={4}
             maxLength={LIMITS.MAX_PROMPT_LENGTH}
-            aria-label="Instrução para a IA"
+            aria-label={mode === "local" ? "Instrução para o assistente local" : "Instrução para a IA"}
           />
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs tabular-nums text-muted-foreground">
@@ -307,7 +415,7 @@ export function AiPlanningPanel({ dataset }: { dataset: Dataset }) {
               {loading ? (
                 <>
                   <Spinner className="size-4" />
-                  Interpretando instrução com IA...
+                  {mode === "local" ? "Interpretando instrução..." : "Interpretando instrução com IA..."}
                 </>
               ) : (
                 <>
@@ -324,7 +432,14 @@ export function AiPlanningPanel({ dataset }: { dataset: Dataset }) {
               className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
             >
               <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span>{error}</span>
+              <div className="space-y-2">
+                <p>{error.message}</p>
+                {error.offerLocal && (
+                  <Button type="button" size="sm" variant="outline" onClick={() => void handleUseLocal()} disabled={loading || prompt.trim().length === 0}>
+                    Usar o assistente local com esta instrução
+                  </Button>
+                )}
+              </div>
             </div>
           )}
         </CardContent>

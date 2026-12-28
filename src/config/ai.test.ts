@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolveTrustedProxyHops } from "./ai";
+import { isAiDisabled, isAiEnabled, resolveTrustedProxyHops } from "./ai";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -25,5 +25,18 @@ describe("resolveTrustedProxyHops", () => {
     for (const bad of ["0", "-1", "11", "2.5", "two", "1e2", "0x2", "99999999999"]) {
       expect(hopsFor(bad), bad).toBe(1);
     }
+  });
+});
+
+describe("isAiEnabled", () => {
+  it("needs a key and no kill switch", () => {
+    vi.stubEnv("GROQ_API_KEY", "k");
+    vi.stubEnv("AI_DISABLED", "");
+    expect(isAiEnabled()).toBe(true);
+    vi.stubEnv("AI_DISABLED", "1");
+    expect([isAiDisabled(), isAiEnabled()]).toEqual([true, false]);
+    vi.stubEnv("AI_DISABLED", "");
+    vi.stubEnv("GROQ_API_KEY", "   ");
+    expect(isAiEnabled()).toBe(false);
   });
 });

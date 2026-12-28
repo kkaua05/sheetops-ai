@@ -416,17 +416,80 @@ test.describe("AI planning", () => {
     await page.getByRole("button", { name: "Limpeza com IA" }).click();
   }
 
-  test("explains how to enable the AI and blocks generation when it is not configured", async ({ page }) => {
-    await page.route("**/api/ai/status*", (route) =>
-      route.fulfill({
-        json: { configured: false, message: "Defina GROQ_API_KEY no arquivo .env.local e reinicie o servidor para ativar o planejamento por IA." },
-      }),
+  test("works without AI when it is not configured, in visitor words", async ({ page }) => {
+    await page.route("**/api/ai/status*", (route) => route.fulfill({ json: { configured: false, reason: "not_configured" } }));
+    let planCalls = 0;
+    await page.route("**/api/ai/plan", (route) => {
+      planCalls += 1;
+      return route.fulfill({ status: 503, json: { error: "x", code: "unavailable" } });
+    });
+    await openCleanModule(page);
+
+    await expect(page.getByText(/A IA não está ativada nesta versão/)).toBeVisible();
+    await expect(page.getByText(/GROQ_API_KEY|\.env/)).toHaveCount(0);
+
+    await page.getByLabel("Instrução para o assistente local").fill("remova espaços extras");
+    await page.getByRole("button", { name: "Gerar plano" }).click();
+    await expect(page.getByText("Plano de operações")).toBeVisible();
+    await expect(page.getByText(/Assistente local: 1 operação/)).toBeVisible();
+
+    await page.getByRole("button", { name: /Aplicar operações/ }).click();
+    await expect(page.getByText("Operações aplicadas")).toBeVisible();
+    await page.getByRole("button", { name: "Visão geral" }).click();
+    await expect(page.locator("table").last().getByRole("cell", { name: "Ana", exact: true })).toBeVisible();
+    expect(planCalls).toBe(0);
+  });
+
+  test("lets the visitor choose the local assistant while the AI is available", async ({ page }) => {
+    await page.route("**/api/ai/status*", (route) => route.fulfill({ json: { configured: true, model: "m", reachable: true } }));
+    let planCalls = 0;
+    await page.route("**/api/ai/plan", (route) => {
+      planCalls += 1;
+      return route.fulfill({ json: { plan } });
+    });
+    await openCleanModule(page);
+
+    await expect(page.getByText(/IA conectada/)).toBeVisible();
+    // The real radio is visually hidden; people click its label.
+    await page.locator("label").filter({ hasText: "Assistente local" }).click();
+    await expect(page.getByRole("radio", { name: /Assistente local/ })).toBeChecked();
+    await page.getByLabel("Instrução para o assistente local").fill("coloque o nome em maiúsculas");
+    await page.getByRole("button", { name: "Gerar plano" }).click();
+
+    await expect(page.getByText(/Coloca em MAIÚSCULAS em "nome"/)).toBeVisible();
+    expect(planCalls).toBe(0);
+  });
+
+  test("offers the local assistant when the AI hits its daily limit", async ({ page }) => {
+    await page.route("**/api/ai/status*", (route) => route.fulfill({ json: { configured: true, model: "m", reachable: true } }));
+    await page.route("**/api/ai/plan", (route) =>
+      route.fulfill({ status: 429, json: { error: "O limite diário de uso da IA foi atingido. Use o assistente local, que funciona sem IA, ou tente novamente mais tarde.", code: "daily_limit" } }),
     );
     await openCleanModule(page);
 
-    await expect(page.getByText(/Defina GROQ_API_KEY/)).toBeVisible();
-    await page.getByLabel("Instrução para a IA").fill("remova espaços");
-    await expect(page.getByRole("button", { name: "Gerar plano" })).toBeDisabled();
+    await page.getByLabel("Instrução para a IA").fill("remova espaços extras");
+    await page.getByRole("button", { name: "Gerar plano" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "limite diário" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Usar o assistente local com esta instrução" }).click();
+    await expect(page.getByText(/Assistente local: 1 operação/)).toBeVisible();
+    await page.getByRole("button", { name: /Aplicar operações/ }).click();
+    await expect(page.getByText("Operações aplicadas")).toBeVisible();
+  });
+
+  test("the sample file is cleaned by the local assistant end to end", async ({ page }) => {
+    await page.route("**/api/ai/status*", (route) => route.fulfill({ json: { configured: false, reason: "disabled" } }));
+    await page.goto("/workspace?exemplo=1");
+    await expect(page.getByRole("heading", { name: "exemplo-clientes.csv" })).toBeVisible();
+    await page.getByRole("button", { name: "Limpeza com IA" }).click();
+
+    await page.getByLabel("Instrução para o assistente local").fill("Padronize os telefones e as datas e remova espaços extras");
+    await page.getByRole("button", { name: "Gerar plano" }).click();
+    await expect(page.getByText(/Assistente local: 3 operações/)).toBeVisible();
+    await page.getByRole("button", { name: /Aplicar operações/ }).click();
+    await expect(page.getByText("Operações aplicadas")).toBeVisible();
+    await page.getByRole("button", { name: "Visão geral" }).click();
+    await expect(page.locator("table").last().getByRole("cell", { name: "(11) 98765-4321" }).first()).toBeVisible();
   });
 
   test("generates a plan, lets the user review it, and applies it", async ({ page }) => {

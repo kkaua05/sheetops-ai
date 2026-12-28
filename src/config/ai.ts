@@ -56,6 +56,40 @@ export const AI_GLOBAL_RATE_LIMIT_MAX_REQUESTS = 60;
 /** Length of the rate-limit window, in milliseconds. */
 export const AI_RATE_LIMIT_WINDOW_MS = 60_000;
 
+/** Length of the daily budget window (a sliding 24 hours). */
+export const AI_DAILY_WINDOW_MS = 24 * 60 * 60_000;
+
+/** Requests one client may spend on the AI per day, unless `AI_DAILY_CLIENT_LIMIT` says otherwise. */
+export const AI_DAILY_CLIENT_LIMIT_DEFAULT = 30;
+
+/**
+ * Requests ALL visitors together may spend per day on one server instance,
+ * unless `AI_DAILY_GLOBAL_LIMIT` says otherwise. This is what bounds the bill
+ * of a public deployment: a caller who forges addresses dodges the per-client
+ * limits but not this one. (State lives in memory, so a restart or another
+ * serverless instance starts a new count: the spending cap set in the Groq
+ * console remains the hard limit.)
+ */
+export const AI_DAILY_GLOBAL_LIMIT_DEFAULT = 500;
+
+/** Largest daily limit an environment variable may set (a typo cannot mean "unbounded"). */
+const MAX_DAILY_LIMIT = 100_000;
+
+function positiveIntFromEnv(raw: string | undefined, fallback: number): number {
+  const text = raw?.trim();
+  if (!text || !/^\d+$/.test(text)) return fallback;
+  const value = Number(text);
+  return value >= 1 && value <= MAX_DAILY_LIMIT ? value : fallback;
+}
+
+export function resolveDailyClientLimit(): number {
+  return positiveIntFromEnv(process.env.AI_DAILY_CLIENT_LIMIT, AI_DAILY_CLIENT_LIMIT_DEFAULT);
+}
+
+export function resolveDailyGlobalLimit(): number {
+  return positiveIntFromEnv(process.env.AI_DAILY_GLOBAL_LIMIT, AI_DAILY_GLOBAL_LIMIT_DEFAULT);
+}
+
 /** Most proxies in front of the app that `TRUSTED_PROXY_HOPS` may declare. */
 const MAX_TRUSTED_PROXY_HOPS = 10;
 
@@ -101,4 +135,18 @@ export function resolveGroqModel(): string {
  */
 export function isGroqConfigured(): boolean {
   return Boolean(process.env.GROQ_API_KEY?.trim());
+}
+
+/**
+ * Kill switch (`AI_DISABLED=1`): turns the AI off WITHOUT removing the key, so
+ * the owner can stop spending at once (an abuse spike, a leaked link) and turn
+ * it back on later. The local assistant keeps working either way.
+ */
+export function isAiDisabled(): boolean {
+  return /^(1|true|yes|on)$/i.test(process.env.AI_DISABLED?.trim() ?? "");
+}
+
+/** The AI can be used: a key exists and the owner did not switch it off. */
+export function isAiEnabled(): boolean {
+  return isGroqConfigured() && !isAiDisabled();
 }

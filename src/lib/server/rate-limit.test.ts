@@ -92,3 +92,47 @@ describe("createRateLimiter", () => {
     expect(limiter.check("ip-49999", 1_002).allowed).toBe(false);
   });
 });
+
+describe("createRateLimiter.peek", () => {
+  it("gives the verdict of check without counting anything", () => {
+    const limiter = createRateLimiter({ limit: 2, windowMs: 1_000 });
+    // Peeking any number of times never uses up the quota...
+    for (let i = 0; i < 5; i++) expect(limiter.peek("a", 0).allowed).toBe(true);
+    expect(limiter.check("a", 0).allowed).toBe(true);
+    expect(limiter.check("a", 0).allowed).toBe(true);
+    // ...and agrees with check once the limit is reached.
+    const peeked = limiter.peek("a", 100);
+    expect(peeked.allowed).toBe(false);
+    expect(peeked.retryAfterSeconds).toBe(limiter.check("a", 100).retryAfterSeconds);
+  });
+
+  it("does not create or refresh a client entry, and recovers with the window", () => {
+    const limiter = createRateLimiter({ limit: 1, windowMs: 1_000, maxKeys: 1 });
+    expect(limiter.peek("ghost", 0).allowed).toBe(true);
+    limiter.check("real", 0);
+    // "ghost" never took the single slot, so "real" is still tracked.
+    expect(limiter.peek("real", 10).allowed).toBe(false);
+    expect(limiter.peek("real", 1_001).allowed).toBe(true);
+  });
+
+  it("lets a route charge several limits only when all of them allow the request", () => {
+    const perClient = createRateLimiter({ limit: 5, windowMs: 1_000 });
+    const global = createRateLimiter({ limit: 1, windowMs: 1_000 });
+    const charge = (now: number) => {
+      if (!perClient.peek("c", now).allowed || !global.peek("all", now).allowed) return false;
+      perClient.check("c", now);
+      global.check("all", now);
+      return true;
+    };
+    expect(charge(0)).toBe(true);
+    // Refused by the global limit: the client's own quota must stay untouched.
+    for (let i = 0; i < 10; i++) expect(charge(10)).toBe(false);
+    expect(perClient.peek("c", 10).allowed).toBe(true);
+    let used = 0;
+    while (perClient.peek("c", 10).allowed) {
+      perClient.check("c", 10);
+      used += 1;
+    }
+    expect(used).toBe(4); // 5 allowed - 1 charged by the first request
+  });
+});
