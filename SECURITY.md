@@ -48,7 +48,7 @@ Estas opções ficam em **Settings** do repositório e não podem ser feitas por
 4. Em Vercel/serverless cada instância tem seus próprios limites em memória. Se precisar de limite global rígido, use um armazenamento compartilhado (Redis/KV).
 5. Defina `SITE_URL` (origem do site, ex.: `https://seu-dominio.com`); sem ela o sitemap, o `robots.txt` e a prévia de link apontam para `localhost`.
 6. Rode `npm audit` e `npm run test:e2e` contra o build de produção.
-7. **Demo pública sem custo:** se você não configurar `GROQ_API_KEY`, a única rota paga deixa de existir (responde 503) e todo o resto do produto continua funcionando: a tela detecta isso e usa o **assistente local** (sem IA, no navegador), então o visitante ainda consegue descrever a limpeza em português. É a opção mais segura para um portfólio.
+7. **Demo pública sem custo** (é o que roda em https://sheetops-ai.vercel.app): se você não configurar `GROQ_API_KEY`, a única rota paga deixa de existir (responde 503) e todo o resto do produto continua funcionando: a tela detecta isso e usa o **assistente local** (sem IA, no navegador), então o visitante ainda consegue descrever a limpeza em português. É a opção mais segura para um portfólio.
 8. Visitantes nunca veem nomes de variáveis ou detalhes da chave: em produção `GET /api/ai/status` devolve só um código (`reason`) e a tela escreve a mensagem.
 
 ## Riscos conhecidos e aceitos

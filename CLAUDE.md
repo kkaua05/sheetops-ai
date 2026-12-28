@@ -142,6 +142,10 @@ Full threat model and pre-launch checklist: `SECURITY.md`. What to keep intact w
 - The CI actions are pinned by commit SHA (`uses: actions/checkout@<sha> # v4`; Dependabot keeps them current). `npm audit` (dev dependencies included) is clean; CI only fails on high/critical in production dependencies. Vitest 4 reads `execArgv` at the top of `test` (the old `poolOptions` no longer exists).
 - ExcelJS is browser-only and listed in `serverExternalPackages`. `package.json` overrides `uuid`/`unzipper` to patched versions; CI fails on high/critical `npm audit` (remaining moderate advisories are documented in `SECURITY.md`).
 
+### Deployment
+
+Production is a Vercel project (`sheetops-ai`, https://sheetops-ai.vercel.app) connected to this repository: every push to `main` deploys. It runs WITHOUT `GROQ_API_KEY` on purpose (zero cost; the local assistant is the active mode) and has `SITE_URL` set to its own origin. `.vercel/` is gitignored. `vercel link` also writes a `.env.local` with a `VERCEL_OIDC_TOKEN`: delete it, it is a credential. Do not add a key to production without a spend limit on the Groq dashboard (see SECURITY.md).
+
 ### Domain modules worth knowing
 
 - `lib/validation/` — Brazilian-specific validators (CPF, CNPJ, phone, email, dates); `lib/transformations/normalize-phone.ts` / `normalize-date.ts` build on them.

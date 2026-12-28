@@ -15,7 +15,7 @@ const SECURITY_HEADERS = [
   // Spreadsheet tooling needs none of these powerful features.
   {
     key: "Permissions-Policy",
-    value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()",
+    value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()",
   },
   // Isolate this origin's browsing context and its resources from other sites.
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
