@@ -25,7 +25,10 @@ const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.s
 type Cell = string | number | boolean | null;
 
 /** Keys join several columns with NUL; show them readably. */
-const displayKey = (key: string): string => key.split(String.fromCharCode(0)).join(" · ");
+const displayKey = (key: string): string => {
+  const parts = key.split(String.fromCharCode(0));
+  return parts.every((part) => part === "") ? "(vazio)" : parts.join(" · ");
+};
 
 const MAX_COLUMN_WIDTH = 60;
 

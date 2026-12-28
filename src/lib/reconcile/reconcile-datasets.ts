@@ -27,6 +27,11 @@ function resolveColumnId(dataset: Dataset, columnRef: string): string {
   )?.id ?? columnRef;
 }
 
+/** True when every part of a composite key (as built by `buildKey`) is empty. */
+function isBlankKey(key: string): boolean {
+  return key.replace(/\u0000/g, "") === "";
+}
+
 function buildKey(dataset: Dataset, row: DataRow, keyColumns: string[]): string {
   return keyColumns
     // Trimmed: files exported from different systems often differ only by
@@ -58,14 +63,27 @@ export function reconcileDatasets(
   const indexA = new Map<string, DataRow[]>();
   const indexB = new Map<string, DataRow[]>();
 
+  // A row whose key is entirely empty is never paired (two unrelated rows that
+  // both lack a key are not the same record): it only exists in its own file.
+  const unkeyedA: DataRow[] = [];
+  const unkeyedB: DataRow[] = [];
+
   for (const row of datasetA.rows) {
     const key = buildKey(datasetA, row, keyColumns);
+    if (isBlankKey(key)) {
+      unkeyedA.push(row);
+      continue;
+    }
     const bucket = indexA.get(key) ?? [];
     bucket.push(row);
     indexA.set(key, bucket);
   }
   for (const row of datasetB.rows) {
     const key = buildKey(datasetB, row, keyColumns);
+    if (isBlankKey(key)) {
+      unkeyedB.push(row);
+      continue;
+    }
     const bucket = indexB.get(key) ?? [];
     bucket.push(row);
     indexB.set(key, bucket);
@@ -85,6 +103,15 @@ export function reconcileDatasets(
   };
 
   const allKeys = new Set([...indexA.keys(), ...indexB.keys()]);
+
+  for (const row of unkeyedA) {
+    onlyInA += 1;
+    record({ key: "", status: "only_in_a", valueA: extractCents(datasetA, row, valueColumnA) ?? undefined });
+  }
+  for (const row of unkeyedB) {
+    onlyInB += 1;
+    record({ key: "", status: "only_in_b", valueB: extractCents(datasetB, row, valueColumnB) ?? undefined });
+  }
 
   for (const key of allKeys) {
     const rowsA = indexA.get(key) ?? [];

@@ -9,13 +9,17 @@
  * Counters (`onlyInA`, `onlyInB`, `changed`, `identical`) are always exact and
  * count ROWS. When the same key appears several times, rows are paired by
  * position; unpaired extras are reported as present in only one file.
+ *
+ * A row whose key is entirely empty is never paired (two unrelated rows that
+ * both lack a key are not "the same record"): it counts as present in only
+ * its own file, like in the join.
  */
 
 import type { CellValue, Dataset, DataRow } from "@/types/dataset";
 import type { CompareDatasetsOperation } from "@/types/operations";
 import type { ComparisonResult } from "@/types/results";
 import { LIMITS } from "@/config/limits";
-import { cellToKey } from "@/lib/utils";
+import { cellToKey, isEmptyValue } from "@/lib/utils";
 import { normalizePhoneBr } from "@/lib/validation/phone";
 
 export type Normalize = CompareDatasetsOperation["normalize"];
@@ -52,14 +56,26 @@ export function normalizeKeyText(raw: string, normalize?: Normalize): string {
   return text;
 }
 
+interface RowIndex {
+  /** Rows grouped by normalized key. */
+  index: Map<string, DataRow[]>;
+  /** Rows whose key is entirely empty: they can never be paired. */
+  unkeyed: DataRow[];
+}
+
 function indexRows(
   dataset: Dataset,
   keyColumns: string[],
   normalize?: Normalize,
-): Map<string, DataRow[]> {
+): RowIndex {
   const keyIds = keyColumns.map((reference) => resolveColumnId(dataset, reference));
   const index = new Map<string, DataRow[]>();
+  const unkeyed: DataRow[] = [];
   for (const row of dataset.rows) {
+    if (keyIds.every((id) => isEmptyValue(row[id]))) {
+      unkeyed.push(row);
+      continue;
+    }
     const key = keyIds
       .map((id) => normalizeKeyText(cellToKey(row[id]), normalize))
       .join("\u0000");
@@ -67,7 +83,7 @@ function indexRows(
     if (bucket) bucket.push(row);
     else index.set(key, [row]);
   }
-  return index;
+  return { index, unkeyed };
 }
 
 /** Compare two cell values; each normalization flag acts independently. */
@@ -95,8 +111,8 @@ export function compareDatasets(
 ): ComparisonResult {
   const { keyColumns, normalize } = options;
 
-  const indexA = indexRows(datasetA, keyColumns, normalize);
-  const indexB = indexRows(datasetB, keyColumns, normalize);
+  const { index: indexA, unkeyed: unkeyedA } = indexRows(datasetA, keyColumns, normalize);
+  const { index: indexB, unkeyed: unkeyedB } = indexRows(datasetB, keyColumns, normalize);
 
   // Rows are GROUPED by the normalized key, but REPORTED with the key as it is
   // written in the data ("Ana", not "ana"): that is what people recognize.
@@ -187,6 +203,15 @@ export function compareDatasets(
       onlyInB += 1;
       record({ key: shownKey(keyIdsB, row), status: "only_in_b", b: row });
     }
+  }
+
+  for (const row of unkeyedA) {
+    onlyInA += 1;
+    record({ key: shownKey(keyIdsA, row), status: "only_in_a", a: row });
+  }
+  for (const row of unkeyedB) {
+    onlyInB += 1;
+    record({ key: shownKey(keyIdsB, row), status: "only_in_b", b: row });
   }
 
   return { onlyInA, onlyInB, changed, identical, changedByColumn, differences };

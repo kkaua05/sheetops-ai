@@ -109,4 +109,28 @@ describe("reconcileDatasets - repeated keys", () => {
     expect(result.onlyInA).toBe(2);
     expect(result.onlyInB).toBe(1);
   });
+
+  it("never pairs rows whose key is empty: they are only in their own file", () => {
+    const a = makeDataset(columns, [
+      { c_id: "1", c_value: "10,00" },
+      { c_id: null, c_value: "50,00" },
+    ]);
+    const b = makeDataset(columns, [
+      { c_id: "1", c_value: "10,00" },
+      { c_id: "  ", c_value: "99,00" },
+    ]);
+
+    const result = reconcileDatasets(a, b, {
+      keyColumns: ["c_id"],
+      valueColumnA: "c_value",
+      valueColumnB: "c_value",
+    });
+
+    expect(result.matched).toBe(1);
+    expect(result.onlyInA).toBe(1);
+    expect(result.onlyInB).toBe(1);
+    expect(result.ambiguous).toBe(0);
+    expect(result.outsideTolerance).toBe(0);
+    expect(result.rows.find((row) => row.status === "only_in_a")).toMatchObject({ key: "", valueA: 5000 });
+  });
 });

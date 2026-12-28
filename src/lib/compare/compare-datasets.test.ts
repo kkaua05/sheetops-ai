@@ -64,4 +64,42 @@ describe("compareDatasets", () => {
     expect(result.onlyInA).toBe(0);
     expect(result.onlyInB).toBe(0);
   });
+
+  it("never pairs rows whose key is empty: each exists only in its own file", () => {
+    const a = makeDataset(columns, [
+      { c_id: "1", c_name: "Ana" },
+      { c_id: null, c_name: "Sem chave A" },
+      { c_id: "", c_name: "Outra sem chave A" },
+    ]);
+    const b = makeDataset(columns, [
+      { c_id: "1", c_name: "Ana" },
+      { c_id: "   ", c_name: "Sem chave B" },
+    ]);
+
+    const result = compareDatasets(a, b, { keyColumns: ["c_id"], normalize: { trim: true } });
+
+    expect(result.identical).toBe(1);
+    expect(result.changed).toBe(0); // two unrelated rows are not "the same record changed"
+    expect(result.onlyInA).toBe(2);
+    expect(result.onlyInB).toBe(1);
+    expect(result.differences.filter((d) => d.status === "only_in_a")).toHaveLength(2);
+  });
+
+  it("an empty part of a composite key is still a key; only an entirely empty key is unmatched", () => {
+    const cols = [...columns, { id: "c_month", name: "Mês" }];
+    const a = makeDataset(cols, [
+      { c_id: "1", c_month: null, c_name: "x" },
+      { c_id: null, c_month: null, c_name: "y" },
+    ]);
+    const b = makeDataset(cols, [
+      { c_id: "1", c_month: null, c_name: "x" },
+      { c_id: null, c_month: null, c_name: "y" },
+    ]);
+
+    const result = compareDatasets(a, b, { keyColumns: ["c_id", "c_month"] });
+
+    expect(result.identical).toBe(1);
+    expect(result.onlyInA).toBe(1);
+    expect(result.onlyInB).toBe(1);
+  });
 });

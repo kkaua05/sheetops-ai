@@ -71,7 +71,10 @@ const COPY: Record<Mode, { title: string; description: string }> = {
 const normalizeName = (name: string): string => name.trim().toLowerCase();
 
 /** Keys join several columns with NUL; show them readably. */
-const displayKey = (key: string): string => key.split("\u0000").join(" · ") || "(vazio)";
+const displayKey = (key: string): string => {
+  const parts = key.split("\u0000");
+  return parts.every((part) => part === "") ? "(vazio)" : parts.join(" · ");
+};
 
 function EmptyState({ onImport }: { onImport: () => void }) {
   return (
