@@ -31,7 +31,7 @@ npx playwright test -g "imports a CSV"                 # one e2e test
 
 ## Architecture
 
-SheetOps AI is a Portuguese-language (pt-BR UI, `lang="pt-BR"`) tool for cleaning, validating, merging, comparing and reconciling XLSX/CSV files. Code, comments and identifiers are in English; user-facing strings are pt-BR (e2e tests assert on those strings). `prompt.txt` is the original product spec the project was built from; `README.md` (pt-BR) is the product overview.
+SheetOps AI is a Portuguese-language (pt-BR UI, `lang="pt-BR"`) tool for cleaning, validating, merging, comparing and reconciling XLSX/CSV files. Code, comments and identifiers are in English; user-facing strings are pt-BR (e2e tests assert on those strings). `docs/original-prompt.txt` is the original product spec the project was built from; `README.md` (pt-BR) is the product overview.
 
 **All file processing happens in the browser.** The only server code is `POST /api/ai/plan`. Parsers (`exceljs`, `papaparse`) and exporters are dynamically imported in client code so they stay out of the server bundle — keep it that way.
 

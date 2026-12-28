@@ -35,6 +35,11 @@ export interface ParsedDate {
   year: number;
 }
 
+/** 15/03/2024, 15-03-2024, 15.03.2024: two numbers, then the year; one separator throughout. */
+const DAY_FIRST = /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4})$/;
+/** 2024-03-15, 2024/03/15, 2024.03.15. */
+const YEAR_FIRST = /^(\d{4})([/.-])(\d{1,2})\2(\d{1,2})$/;
+
 /** A date followed by a time of day, as spreadsheets export it ("2024-12-31 14:30:00"). */
 const DATE_TIME = /^(.+?)[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/;
 
@@ -68,24 +73,26 @@ export function parseDate(value: string, format: DateFormat): ParsedDate | null 
   let month: number;
   let year: number;
 
+  // The separator may be "/", "-" or "." (all common in Brazilian files), but it
+  // must be the same in both places: "15/03-2024" is not a date.
   if (format === "DD/MM/YYYY") {
-    const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
+    const match = DAY_FIRST.exec(trimmed);
     if (!match) return null;
     day = Number(match[1]);
-    month = Number(match[2]);
-    year = Number(match[3]);
+    month = Number(match[3]);
+    year = Number(match[4]);
   } else if (format === "MM/DD/YYYY") {
-    const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
+    const match = DAY_FIRST.exec(trimmed);
     if (!match) return null;
     month = Number(match[1]);
-    day = Number(match[2]);
-    year = Number(match[3]);
+    day = Number(match[3]);
+    year = Number(match[4]);
   } else {
-    const match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(trimmed);
+    const match = YEAR_FIRST.exec(trimmed);
     if (!match) return null;
     year = Number(match[1]);
-    month = Number(match[2]);
-    day = Number(match[3]);
+    month = Number(match[3]);
+    day = Number(match[4]);
   }
 
   if (!isValidDateParts(day, month, year)) return null;

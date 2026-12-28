@@ -1,6 +1,25 @@
 {
   "name": "sheetops-ai",
   "version": "0.1.0",
+  "description": "Limpe, valide, consolide, compare e reconcilie planilhas XLSX/CSV no navegador, com assistente local e IA opcional.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kkaua05/sheetops-ai.git"
+  },
+  "bugs": {
+    "url": "https://github.com/kkaua05/sheetops-ai/issues"
+  },
+  "keywords": [
+    "spreadsheet",
+    "xlsx",
+    "csv",
+    "data-cleaning",
+    "nextjs",
+    "typescript",
+    "pt-br",
+    "privacy"
+  ],
   "private": true,
   "engines": {
     "node": ">=20.9.0"

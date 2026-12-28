@@ -42,6 +42,17 @@ describe("sample CSV", () => {
     }
   });
 
+  it("has every date written in one standard after the date fix (all separators are understood)", async () => {
+    const dataset = await load();
+    const column = dataset.columns.find((c) => c.name === "Data de cadastro")!;
+    const { dataset: fixed } = applyOperation(dataset, {
+      type: "NORMALIZE_DATE",
+      columns: [{ columnId: column.id, columnName: column.name }],
+      format: "DD/MM/YYYY",
+    });
+    for (const row of fixed.rows) expect(String(row[column.id])).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
+  });
+
   it("contains no real-looking personal data beyond made-up examples", () => {
     expect(sampleCsvText()).not.toMatch(/gmail|hotmail|outlook/i);
   });

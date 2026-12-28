@@ -3,10 +3,10 @@
 > Plataforma inteligente e segura para limpeza, validação, consolidação,
 > comparação e transformação de planilhas XLSX e CSV.
 
-[![Qualidade](https://img.shields.io/badge/qualidade-testes%20automatizados-16a34a?style=for-the-badge)](.github/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/kkaua05/sheetops-ai/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/kkaua05/sheetops-ai/actions/workflows/ci.yml)
 [![Next.js](https://img.shields.io/badge/Next.js-16-111827?style=for-the-badge&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
-[![Licença](https://img.shields.io/badge/licença-privada-lightgrey?style=for-the-badge)](#licença)
+[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-16a34a?style=for-the-badge)](LICENSE)
 
 O SheetOps AI transforma tarefas repetitivas de planilhas em um fluxo de
 trabalho organizado, auditável e seguro. O usuário importa seus arquivos,
@@ -15,6 +15,20 @@ plano de transformação por IA, revisa as alterações e exporta o resultado.
 
 O processamento dos arquivos ocorre localmente no navegador. Os arquivos de
 origem não são enviados nem armazenados em um servidor.
+
+## Como fica
+
+| Landing page | Visão geral com o arquivo importado |
+| --- | --- |
+| ![Landing page com o painel "Antes e depois"](docs/screenshots/landing.png) | ![Visão geral do workspace](docs/screenshots/workspace-overview.png) |
+| **Aba Qualidade: problemas com a quantidade exata de cada correção** | **Assistente local (sem IA) gerando um plano revisável** |
+| ![Aba Qualidade](docs/screenshots/quality.png) | ![Plano gerado pelo assistente local](docs/screenshots/local-assistant-plan.png) |
+
+Depois de aplicar o plano, as células alteradas ficam destacadas e o valor anterior aparece ao passar o mouse:
+
+![Células alteradas destacadas na tabela](docs/screenshots/before-after.png)
+
+As imagens usam só a planilha de exemplo embutida (dados inventados) e podem ser refeitas com `node scripts/screenshots.mjs` (veja o cabeçalho do script).
 
 ## Por que este projeto existe
 
@@ -227,13 +241,20 @@ npm run build
 npm run test:e2e
 ```
 
-Estado atual validado:
+Estado atual validado (CI a cada push e pull request):
 
-- **Testes unitários** (Vitest) e **testes E2E** (Playwright, incluindo cabeçalhos de segurança, CSP e erros de hidratação/console nos temas claro e escuro) executados no CI a cada push.
-- **Acessibilidade:** uma varredura automática (axe-core, WCAG 2.x A/AA) cobre a landing e todos os módulos do workspace nos temas claro e escuro. Ela só encontra o que uma máquina enxerga; teste manual com leitor de tela continua recomendado.
-- Um teste de propriedades (`engine.fuzz.test.ts`) executa 1.500 planos aleatórios e confere que as operações nunca corrompem os dados.
-- Build de produção verificado com Next.js 16.5.
-- TypeScript strict e ESLint aprovados.
+- **850 testes unitários** (Vitest) e **86 testes E2E** (Playwright, em Chromium), incluindo cabeçalhos de segurança, CSP e erros de hidratação/console nos temas claro e escuro.
+- **Acessibilidade:** uma varredura automática (axe-core, WCAG 2.x A/AA) cobre a landing, todos os módulos do workspace e os estados do painel de IA, nos temas claro e escuro.
+- **Testes de propriedades:** `engine.fuzz.test.ts` executa 1.500 planos aleatórios e `multi-dataset.fuzz.test.ts` compara 800 pares de arquivos com um oráculo de força bruta; ambos foram validados quebrando o código de propósito.
+- TypeScript strict, ESLint, `npm audit` sem vulnerabilidades e build de produção com Next.js 16.
+
+### Limitações conhecidas
+
+- Os testes E2E rodam só em Chromium; Firefox, Safari e telas de celular não foram testados.
+- A varredura de acessibilidade é automática; teste manual com leitor de tela não foi feito.
+- O assistente local entende um vocabulário fixo de pedidos (a tela lista quais); pedidos livres precisam do modo IA.
+- Os limites de uso da rota de IA ficam na memória de cada instância do servidor. Em hospedagem serverless, o limite de gasto no painel da Groq continua sendo a proteção definitiva.
+- A integração com a Groq é coberta por testes contra um servidor falso (protocolo, reparo, erros); a chamada real depende da sua chave.
 
 ## Segurança e privacidade
 
@@ -257,6 +278,10 @@ A aplicação pode ser publicada na Vercel ou em qualquer plataforma compatível
 
 Este é um projeto de portfólio funcional que demonstra um fluxo completo de produto de dados: modelagem de domínio tipada, processamento de arquivos no navegador, transformações determinísticas, integração segura com IA, interface acessível e gates automatizados de qualidade.
 
+## Desenvolvimento assistido por IA
+
+Este projeto foi desenvolvido com apoio de assistentes de IA (Claude Code). O prompt de especificação original está em [docs/original-prompt.txt](docs/original-prompt.txt) e as convenções que o assistente segue estão em [CLAUDE.md](CLAUDE.md). Toda alteração passa pelos mesmos portões automatizados (tipos, lint, testes unitários e e2e, auditoria de dependências).
+
 ## Licença
 
-Este projeto é privado e destinado a portfólio e demonstração técnica.
+Distribuído sob a licença [MIT](LICENSE).

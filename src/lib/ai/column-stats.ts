@@ -33,7 +33,7 @@ export interface ColumnStats {
   validCpf: number;
   validCnpj: number;
   validPhone: number;
-  /** Valid dates written as DD/MM/YYYY. */
+  /** Valid dates written day first (DD/MM/YYYY; "-" and "." separators count too). */
   dateBr: number;
   /** Valid dates written as YYYY-MM-DD. */
   dateIso: number;
