@@ -366,10 +366,17 @@ export function Tooltip({
   label,
   children,
   side = "bottom",
+  align = "center",
 }: {
   label: string;
   children: React.ReactElement;
   side?: "top" | "bottom";
+  /**
+   * "end" right-aligns the bubble with its trigger. Use it for triggers at the
+   * right edge of the screen: a centered bubble would stick out of the page
+   * (invisible, but it still made the whole page scroll sideways).
+   */
+  align?: "center" | "end";
 }) {
   return (
     <span className="group/tooltip relative inline-flex">
@@ -377,7 +384,8 @@ export function Tooltip({
       <span
         role="tooltip"
         className={cn(
-          "pointer-events-none absolute left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background opacity-0 transition-opacity delay-150 duration-150 group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100",
+          "pointer-events-none absolute z-50 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background opacity-0 transition-opacity delay-150 duration-150 group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100",
+          align === "end" ? "right-0" : "left-1/2 -translate-x-1/2",
           side === "bottom" ? "top-full mt-2" : "bottom-full mb-2",
         )}
       >

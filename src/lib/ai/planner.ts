@@ -29,6 +29,7 @@ import Groq, {
   NotFoundError,
   RateLimitError,
 } from "groq-sdk";
+import "@/schemas/zod-config";
 import type { ZodError } from "zod";
 import { operationPlanSchema, type AiDatasetProfile, type OperationPlanSchema } from "@/schemas/ai-plan";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";

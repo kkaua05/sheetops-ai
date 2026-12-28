@@ -5,6 +5,7 @@
  * MUST pass through `operationPlanSchema` before any operation is executed.
  */
 
+import "./zod-config";
 import { z } from "zod";
 import { operationSchema } from "./operations";
 import { LIMITS } from "@/config/limits";

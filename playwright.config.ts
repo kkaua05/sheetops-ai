@@ -17,8 +17,32 @@ export default defineConfig({
   },
   projects: [
     {
+      // The full suite runs here.
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
+    },
+    // Other engines and a phone only run the cross-browser smoke test: the
+    // whole suite in every browser would triple the CI time for little extra
+    // coverage. Install them once with `npx playwright install firefox webkit`.
+    {
+      name: "firefox",
+      use: { ...devices["Desktop Firefox"] },
+      testMatch: /cross-browser\.spec\.ts/,
+    },
+    {
+      name: "webkit",
+      use: { ...devices["Desktop Safari"] },
+      testMatch: /cross-browser\.spec\.ts/,
+    },
+    {
+      name: "mobile-chromium",
+      use: { ...devices["Pixel 7"] },
+      testMatch: /cross-browser\.spec\.ts/,
+    },
+    {
+      name: "mobile-webkit",
+      use: { ...devices["iPhone 14"] },
+      testMatch: /cross-browser\.spec\.ts/,
     },
   ],
   webServer: {

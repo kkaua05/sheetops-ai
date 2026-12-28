@@ -7,6 +7,7 @@
  * validation of untrusted input.
  */
 
+import "./zod-config";
 import { z } from "zod";
 import { DATE_FORMATS } from "@/types/operations";
 import { LIMITS } from "@/config/limits";

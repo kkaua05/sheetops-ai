@@ -15,7 +15,7 @@ Seus dados não saem do seu computador. A IA é opcional, e existe um assistente
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-111827?style=flat-square&logo=next.js)](https://nextjs.org/)
 [![React 19](https://img.shields.io/badge/React-19-087ea4?style=flat-square&logo=react&logoColor=white)](https://react.dev/)
 [![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Testes](https://img.shields.io/badge/testes-850%20unit%20%2B%2086%20e2e-16a34a?style=flat-square)](#qualidade-e-testes)
+[![Testes](https://img.shields.io/badge/testes-852%20unit%20%2B%2091%20e2e-16a34a?style=flat-square)](#qualidade-e-testes)
 [![npm audit](https://img.shields.io/badge/npm%20audit-0%20vulnerabilidades-16a34a?style=flat-square)](#segurança-e-privacidade)
 [![Acessibilidade](https://img.shields.io/badge/axe--core-WCAG%202.x%20AA-16a34a?style=flat-square)](#qualidade-e-testes)
 [![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-lightgrey?style=flat-square)](LICENSE)
@@ -82,8 +82,8 @@ O SheetOps AI foi construído sobre cinco princípios:
 | | |
 | --- | --- |
 | **~17 mil** linhas de código de produto e **~10 mil** de testes | TypeScript `strict`, ESLint limpo |
-| **850** testes unitários em 85 arquivos | Vitest + Testing Library |
-| **86** testes de navegador | Playwright: fluxos, cabeçalhos de segurança, CSP, console limpo em tema claro e escuro, acessibilidade |
+| **852** testes unitários em 86 arquivos | Vitest + Testing Library |
+| **91** execuções de navegador (87 em Chromium + fumaça em Firefox, WebKit e 2 celulares) | Playwright: fluxos, cabeçalhos de segurança, CSP, console limpo em tema claro e escuro, acessibilidade |
 | **1.500** planos aleatórios + **800** pares de arquivos aleatórios | Testes de propriedades contra invariantes e contra um oráculo de força bruta |
 | **25** operações na whitelist (22 oferecidas à IA) | Cada uma com tipo, schema Zod, motor, teste e documentação no prompt |
 | **0** vulnerabilidades no `npm audit` | Dependências de produção e de desenvolvimento; ações do CI fixadas por hash de commit |
@@ -282,17 +282,17 @@ O modelo de ameaças completo, o checklist de publicação e os riscos aceitos e
 ```bash
 npm run typecheck   # TypeScript strict
 npm run lint        # ESLint
-npm test            # 850 testes unitários (Vitest)
+npm test            # 852 testes unitários (Vitest)
 npm run build       # build de produção
-npm run test:e2e    # 86 testes de navegador (Playwright)
+npm run test:e2e    # 91 execuções de navegador (Playwright; veja a nota sobre instalar Firefox e WebKit)
 ```
 
 | Camada | O que cobre |
 | --- | --- |
-| **Unitários** (850) | Cada operação do motor, validadores, parsing, perfil, diagnóstico, comparação, reconciliação, cruzamento por chave, assistente local, rota de IA (incluindo orçamentos diários), limitador de requisições, receitas e exportação. |
+| **Unitários** (852) | Cada operação do motor, validadores, parsing, perfil, diagnóstico, comparação, reconciliação, cruzamento por chave, assistente local, rota de IA (incluindo orçamentos diários), limitador de requisições, receitas e exportação. |
 | **Protocolo da IA, offline** | O SDK real conversa com um servidor falso local: cabeçalho de autenticação, corpo da requisição, novas tentativas, reparo de JSON malformado e mapeamento de erros, sem precisar de chave. |
 | **Propriedades** | `engine.fuzz.test.ts` roda 1.500 planos aleatórios (todas as operações, ids obsoletos, parâmetros inválidos) conferindo que o arquivo de entrada nunca é mutado, ids e nomes seguem únicos e as contagens fecham. `multi-dataset.fuzz.test.ts` compara 800 pares de arquivos com um oráculo de força bruta. Ambos foram validados **quebrando o código de propósito** (teste de mutação). |
-| **Navegador** (86) | Fluxos completos, cabeçalhos de segurança e CSP, **nenhum erro de console** nos temas claro e escuro, Web Worker de fato usado, teclado e acessibilidade. A suíte inteira foi repetida 3 vezes em paralelo (258 execuções) para caçar testes instáveis. |
+| **Navegador** (87 em Chromium + fumaça em 4 projetos) | Fluxos completos, cabeçalhos de segurança e CSP, **nenhum erro de console** nos temas claro e escuro, Web Worker de fato usado, teclado e acessibilidade. Um teste de fumaça roda também em **Firefox, WebKit e celular** (Pixel 7 e iPhone 14 emulados), conferindo o fluxo, o console e que a página não rola para o lado. A suíte inteira foi repetida 3 vezes em paralelo para caçar testes instáveis. |
 | **Acessibilidade** | Varredura axe-core (WCAG 2.x A/AA) na landing, em todos os módulos, na paleta, nos estados de edição e realce, no formulário de cruzamento e no painel de planejamento, nos dois temas. As cores do tema foram ajustadas para passar nos contrastes. |
 
 O **CI** (GitHub Actions) roda em todo push e pull request: tipos, lint, testes unitários, build, `npm audit` das dependências de produção e a suíte de navegador.
@@ -308,7 +308,7 @@ O **CI** (GitHub Actions) roda em todo push e pull request: tipos, lint, testes 
 | Planilhas | ExcelJS e Papa Parse, só no navegador (importados dinamicamente) |
 | Inteligência artificial | Groq SDK, rota server-side, saída estruturada em JSON |
 | Validação | Zod (contratos de operações e do plano) e validadores de domínio brasileiros |
-| Testes | Vitest 5, Testing Library, jsdom, Playwright, axe-core |
+| Testes | Vitest 5, Testing Library, jsdom, Playwright (Chromium, Firefox, WebKit), axe-core |
 | Qualidade e CI | ESLint, TypeScript, GitHub Actions, Dependabot |
 | Hospedagem | Vercel |
 
@@ -361,7 +361,7 @@ Abra [http://localhost:3000](http://localhost:3000). Sem nenhuma configuração 
 | `npm run lint` | ESLint |
 | `npm run typecheck` | TypeScript sem gerar arquivos (rode `npx next typegen` uma vez em um clone novo) |
 | `npm test` | Testes unitários (`npm test -- src/lib/ai` roda uma pasta ou arquivo) |
-| `npm run test:e2e` | Testes de navegador (Playwright sobe o servidor sozinho) |
+| `npm run test:e2e` | Testes de navegador (Playwright sobe o servidor sozinho). Na primeira vez rode `npx playwright install` para baixar Chromium, Firefox e WebKit |
 
 > **Windows:** use sempre `npm test`, não `npx vitest`. O launcher `scripts/vitest.mjs` normaliza a letra do drive, que o Git Bash às vezes envia em minúscula e que faz o Vitest 4+ falhar em todos os arquivos.
 
@@ -415,7 +415,7 @@ Detalhes e o checklist completo de publicação estão em [SECURITY.md](SECURITY
 
 **Limitações conhecidas**, ditas com franqueza:
 
-- Os testes de navegador rodam só em **Chromium**; Firefox, Safari e telas de celular não foram testados.
+- A suíte completa de navegador roda em **Chromium**; Firefox, WebKit (Safari) e telas de celular (Pixel 7 e iPhone 14 emulados) rodam um teste de fumaça do fluxo principal. Dispositivos reais não foram testados.
 - A acessibilidade foi verificada por ferramenta automática; **teste manual com leitor de tela não foi feito**.
 - O assistente local entende um **vocabulário fixo** (a tela lista quais pedidos); pedidos livres precisam do modo IA.
 - A integração com a Groq é coberta por testes contra um servidor falso; a chamada real depende da chave de quem hospeda.
@@ -426,7 +426,7 @@ Detalhes e o checklist completo de publicação estão em [SECURITY.md](SECURITY
 
 ## Desenvolvimento assistido por IA
 
-Este projeto foi desenvolvido com apoio de assistentes de IA (Claude Code). O prompt de especificação original está em [docs/original-prompt.txt](docs/original-prompt.txt) e as convenções que o assistente segue estão em [CLAUDE.md](CLAUDE.md). A IA acelera a escrita; o que garante a qualidade são os portões automatizados que todo código precisa atravessar: tipos estritos, lint, 850 testes unitários, 86 testes de navegador, testes de propriedades com mutação, varredura de acessibilidade e auditoria de dependências.
+Este projeto foi desenvolvido com apoio de assistentes de IA (Claude Code). O prompt de especificação original está em [docs/original-prompt.txt](docs/original-prompt.txt) e as convenções que o assistente segue estão em [CLAUDE.md](CLAUDE.md). A IA acelera a escrita; o que garante a qualidade são os portões automatizados que todo código precisa atravessar: tipos estritos, lint, 852 testes unitários, 91 execuções de navegador, testes de propriedades com mutação, varredura de acessibilidade e auditoria de dependências.
 
 ---
 

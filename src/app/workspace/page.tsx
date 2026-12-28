@@ -337,7 +337,7 @@ function WorkspaceShell() {
               Processamento local
             </span>
             {themeReady ? (
-              <Tooltip label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"}>
+              <Tooltip label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"} align="end">
                 <button
                   type="button"
                   onClick={toggleTheme}
