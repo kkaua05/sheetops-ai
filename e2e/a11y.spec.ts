@@ -154,17 +154,15 @@ test.describe("Keyboard", () => {
     await page.goto("/workspace");
     const button = page.getByRole("button", { name: "Selecionar arquivo" });
     await expect(button).toBeVisible();
-    // The button is server-rendered: wait until React has attached its handlers.
-    await button.evaluate(async (element) => {
-      for (let i = 0; i < 200 && !Object.keys(element).some((key) => key.startsWith("__reactProps")); i++) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-    });
-    await button.focus();
-
-    const chooser = page.waitForEvent("filechooser");
-    await page.keyboard.press("Enter");
-    expect(await chooser).toBeTruthy();
+    // The button is server-rendered and hydration finishes a moment later, so an
+    // Enter pressed too early does nothing. Retry the keystroke until the file
+    // chooser opens: what is being checked is that the keyboard WORKS, not how
+    // fast hydration is.
+    await expect(async () => {
+      await button.focus();
+      const chooser = page.waitForEvent("filechooser", { timeout: 1_500 });
+      await Promise.all([chooser, page.keyboard.press("Enter")]);
+    }).toPass({ timeout: 20_000 });
   });
 
   test("the palette button is named by what it shows", async ({ page }) => {
